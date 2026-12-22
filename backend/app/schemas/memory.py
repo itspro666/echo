@@ -1,0 +1,59 @@
+"""Memory schemas."""
+
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+from app.schemas.common import ORMModel
+
+MEMORY_TYPE_VALUES = (
+    "personal_fact",
+    "preference",
+    "goal",
+    "experience",
+    "event",
+    "knowledge",
+    "decision",
+    "relationship",
+    "learning_progress",
+    "confirmed_pattern",
+)
+
+
+class MemoryOut(ORMModel):
+    id: uuid.UUID
+    content: str
+    summary: str | None = None
+    memory_type: str
+    state: str
+    importance_score: float
+    confidence_score: float
+    verification_status: str
+    tags: list[str] = Field(default_factory=list)
+    source_conversation_id: uuid.UUID | None = None
+    source_message_id: uuid.UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+    last_accessed_at: datetime | None = None
+
+
+class MemoryCreate(BaseModel):
+    content: str = Field(min_length=3, max_length=4000)
+    memory_type: str = "personal_fact"
+    importance_score: float = Field(default=0.6, ge=0, le=1)
+    confidence_score: float = Field(default=1.0, ge=0, le=1)
+    tags: list[str] = Field(default_factory=list)
+
+
+class MemoryUpdate(BaseModel):
+    content: str | None = Field(default=None, min_length=3, max_length=4000)
+    memory_type: str | None = None
+    importance_score: float | None = Field(default=None, ge=0, le=1)
+    state: str | None = None
+    tags: list[str] | None = None
+
+
+class MemorySearchRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=500)
+    limit: int = Field(default=5, ge=1, le=20)

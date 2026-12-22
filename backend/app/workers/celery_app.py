@@ -1,0 +1,36 @@
+"""Celery application: background memory work, embeddings, exports."""
+
+from celery import Celery
+
+from app.core.config import settings
+
+celery = Celery(
+    "echo",
+    broker=settings.redis_url,
+    backend=settings.redis_url,
+    include=["app.workers.tasks"],
+)
+
+celery.conf.update(
+    task_acks_late=True,
+    worker_prefetch_multiplier=1,
+    task_time_limit=300,
+    task_soft_time_limit=240,
+    broker_connection_retry_on_startup=True,
+    task_routes={
+        "app.workers.tasks.embed_memory": {"queue": "embeddings"},
+        "app.workers.tasks.extract_memories": {"queue": "memory"},
+        "app.workers.tasks.consolidate_memories": {"queue": "memory"},
+        "app.workers.tasks.build_user_export": {"queue": "memory"},
+    },
+    beat_schedule={
+        "consolidate-memories": {
+            "task": "app.workers.tasks.consolidate_memories",
+            "schedule": 60 * 60 * 6,
+        },
+        "purge-expired-tokens": {
+            "task": "app.workers.tasks.purge_expired_tokens",
+            "schedule": 60 * 60 * 24,
+        },
+    },
+)

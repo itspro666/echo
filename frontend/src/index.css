@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  @apply bg-ink-50 text-ink-900 antialiased;
+}
+
+.card {
+  @apply rounded-xl border border-ink-100 bg-white p-5 shadow-sm;
+}
+
+.btn {
+  @apply inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium transition;
+}
+
+.btn-primary {
+  @apply btn bg-echo-500 text-white hover:bg-echo-600 disabled:opacity-50;
+}
+
+.btn-ghost {
+  @apply btn border border-ink-100 bg-white text-ink-700 hover:bg-ink-50;
+}
+
+.input {
+  @apply w-full rounded-lg border border-ink-100 bg-white px-3 py-2 text-sm outline-none
+         focus:border-echo-500 focus:ring-2 focus:ring-echo-100;
+}
+
+.label {
+  @apply mb-1 block text-xs font-medium uppercase tracking-wide text-ink-500;
+}

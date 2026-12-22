@@ -1,0 +1,106 @@
+"""Memory Center: inspect, search, edit, confirm and delete memories."""
+
+import uuid
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, get_session
+from app.models.account import User
+from app.schemas.common import MessageResponse
+from app.schemas.memory import MemoryCreate, MemoryOut, MemorySearchRequest, MemoryUpdate
+from app.services import memory_service
+
+router = APIRouter(prefix="/memories", tags=["memories"])
+
+
+@router.get("", response_model=list[MemoryOut])
+def list_memories(
+    memory_type: str | None = Query(default=None),
+    state: str | None = Query(default="active"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    return memory_service.list_memories(
+        session, user_id=user.id, memory_type=memory_type, state=state, limit=limit, offset=offset
+    )
+
+
+@router.post("", response_model=MemoryOut, status_code=201)
+def create_memory(
+    payload: MemoryCreate,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """A memory the user adds directly is trusted, not AI-inferred."""
+    return memory_service.create_memory(
+        session,
+        user_id=user.id,
+        content=payload.content,
+        memory_type=payload.memory_type,
+        importance=payload.importance_score,
+        confidence=payload.confidence_score,
+        verification_status="user_confirmed",
+        tags=payload.tags,
+    )
+
+
+@router.post("/search", response_model=list[MemoryOut])
+def search_memories(
+    payload: MemorySearchRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    candidates = memory_service.retrieve(
+        session,
+        user_id=user.id,
+        query_text=payload.query,
+        limit=payload.limit,
+        record_access=False,
+    )
+    ids = [uuid.UUID(candidate.id) for candidate in candidates]
+    if not ids:
+        return []
+    return [memory_service.get_memory(session, user_id=user.id, memory_id=mid) for mid in ids]
+
+
+@router.get("/{memory_id}", response_model=MemoryOut)
+def get_memory(
+    memory_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    return memory_service.get_memory(session, user_id=user.id, memory_id=memory_id)
+
+
+@router.patch("/{memory_id}", response_model=MemoryOut)
+def update_memory(
+    memory_id: uuid.UUID,
+    payload: MemoryUpdate,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    return memory_service.update_memory(
+        session, user_id=user.id, memory_id=memory_id, changes=payload.model_dump(exclude_unset=True)
+    )
+
+
+@router.post("/{memory_id}/confirm", response_model=MemoryOut)
+def confirm_memory(
+    memory_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    return memory_service.confirm_memory(session, user_id=user.id, memory_id=memory_id)
+
+
+@router.delete("/{memory_id}", response_model=MessageResponse)
+def delete_memory(
+    memory_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    memory_service.delete_memory(session, user_id=user.id, memory_id=memory_id)
+    return MessageResponse(message="memory deleted")
