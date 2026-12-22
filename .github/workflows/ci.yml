@@ -38,6 +38,9 @@ jobs:
         run: |
           ruff check app tests
           black --check app tests
+      - name: typecheck
+        working-directory: backend
+        run: mypy app
       - name: migrate
         working-directory: backend
         run: alembic upgrade head

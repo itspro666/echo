@@ -36,16 +36,16 @@ def get_or_create_conversation(
         session.commit()
         return conversation
 
-    conversation = session.scalar(
+    existing = session.scalar(
         select(Conversation).where(
             Conversation.id == conversation_id, Conversation.user_id == user_id
         )
     )
-    if conversation is None:
+    if existing is None:
         raise NotFoundError("conversation not found")
-    if conversation.status != "active":
+    if existing.status != "active":
         raise PermissionDeniedError("this conversation is not active")
-    return conversation
+    return existing
 
 
 def list_messages(

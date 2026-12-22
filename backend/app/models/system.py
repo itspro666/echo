@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     BigInteger,
@@ -17,6 +18,9 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
+if TYPE_CHECKING:  # imported for the type checker only; SQLAlchemy resolves the rest
+    from app.models.account import User
 
 
 class UserSettings(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -35,7 +39,7 @@ class UserSettings(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     ai_provider: Mapped[str] = mapped_column(String(32), nullable=False, default="openai")
     model_preferences: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
 
-    user: Mapped["User"] = relationship(back_populates="settings")  # noqa: F821
+    user: Mapped["User"] = relationship(back_populates="settings")
 
 
 class Subscription(Base, UUIDPrimaryKeyMixin, TimestampMixin):
