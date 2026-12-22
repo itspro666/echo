@@ -65,7 +65,7 @@ uvicorn app.main:app --reload
 
 ```bash
 cd backend && pytest -q        # 42 tests, no database or API key needed
-cd frontend && npm run typecheck && npm run build
+cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 The backend suite covers the rules that must not silently break: password
@@ -74,6 +74,11 @@ ranking filters, deduplication, extraction classification and prompt assembly â€
 plus API-level checks that protected routes reject unauthenticated callers, and
 that the provider path works from a threadpool route, an event loop and a Celery
 worker (the three contexts ECHO actually calls it from).
+
+The frontend suite covers the API client: token storage, the error envelope, the
+single refresh-and-retry on 401 (including that a failing refresh clears the
+tokens instead of looping) and the server-sent-event frame parsing behind
+streaming chat.
 
 ## Project layout
 

@@ -27,23 +27,36 @@ export default function Chat() {
   });
 
   useEffect(() => {
-    if (!conversationId) {
-      setBubbles([]);
-      return;
-    }
+    if (!conversationId) return;
+    // Guard against a slower response for a conversation the user already left.
+    let cancelled = false;
     api
       .get<Message[]>(`/conversations/${conversationId}/messages`)
-      .then((messages) =>
+      .then((messages) => {
+        if (cancelled) return;
         setBubbles(
           messages.map((message) => ({
             id: message.id,
             role: message.role === "assistant" ? "assistant" : "user",
             content: message.content,
           })),
-        ),
-      )
-      .catch((err: Error) => setError(err.message));
+        );
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [conversationId]);
+
+  function selectConversation(id: string | null) {
+    setConversationId(id);
+    // Clear here rather than in the effect: the effect only loads history, and a
+    // synchronous setState inside it would render twice for every switch.
+    setBubbles([]);
+    setError(null);
+  }
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -91,14 +104,14 @@ export default function Chat() {
   return (
     <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
       <aside className="hidden lg:block">
-        <button className="btn-ghost mb-3 w-full" onClick={() => setConversationId(null)}>
+        <button className="btn-ghost mb-3 w-full" onClick={() => selectConversation(null)}>
           New conversation
         </button>
         <div className="space-y-1">
           {conversations.map((conversation) => (
             <button
               key={conversation.id}
-              onClick={() => setConversationId(conversation.id)}
+              onClick={() => selectConversation(conversation.id)}
               className={`w-full truncate rounded-lg px-3 py-2 text-left text-sm ${
                 conversationId === conversation.id
                   ? "bg-echo-50 font-medium text-echo-700"
