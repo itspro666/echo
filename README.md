@@ -6,10 +6,11 @@ ECHO is a multi-user AI assistant that keeps a structured, inspectable memory of
 what you choose to share, and grounds every answer in that memory instead of
 guessing. You can see every memory it holds, edit it, confirm it or delete it.
 
-> Status: **foundation release (v0.1.0)**. The schema, auth, chat, memory engine,
-> goals, mood journal, graph read API, settings and worker are implemented and
-> tested. Model-assisted memory extraction and the tool framework are specified
-> but not finished — see [docs/ROADMAP.md](docs/ROADMAP.md) for the exact list.
+> Status: **foundation release (v0.1.0)**. The schema, auth, chat, memory engine
+> (including the model-assisted extraction pass), goals, mood journal, graph read
+> API, settings and worker are implemented and tested. The tool framework,
+> billing and RLS hardening are specified but not finished — see
+> [docs/ROADMAP.md](docs/ROADMAP.md) for the exact list.
 
 ## What makes it different from a chatbot
 
@@ -18,6 +19,11 @@ memories with provenance:
 
 - Every memory has a **source message**, a **confidence**, an **importance** and
   a **verification status** (`ai_extracted`, `user_confirmed`, `user_corrected`).
+- Extraction is two-stage: a cheap local classifier decides *whether* a message
+  is about the user, then the model rewrites it as a memory that will still make
+  sense in a year and scores it. Its output is validated and clamped, it can veto
+  but never invent, and if the provider is down the local signals are used
+  instead — a bad API day costs quality, not memories.
 - Retrieval is **hybrid**: pgvector cosine similarity plus PostgreSQL full-text,
   then ranked by similarity, recency, importance and confidence together.
 - The prompt tells the model to use retrieved memories **only** when relevant and
@@ -64,13 +70,14 @@ uvicorn app.main:app --reload
 ## Tests
 
 ```bash
-cd backend && pytest -q        # 42 tests, no database or API key needed
+cd backend && pytest -q        # 72 tests, no database or API key needed
 cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 ```
 
 The backend suite covers the rules that must not silently break: password
 hashing, token typing and expiry, recency decay, retrieval scoring bounds,
-ranking filters, deduplication, extraction classification and prompt assembly —
+ranking filters, deduplication, extraction classification and prompt assembly,
+model-output validation (clamped scores, invented memory types, vetoes) —
 plus API-level checks that protected routes reject unauthenticated callers, and
 that the provider path works from a threadpool route, an event loop and a Celery
 worker (the three contexts ECHO actually calls it from).

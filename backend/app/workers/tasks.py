@@ -44,11 +44,11 @@ def embed_memory(self, memory_id: str) -> dict:
 
 @celery.task(bind=True, max_retries=3)
 def extract_memories(self, conversation_id: str, message_id: str) -> dict:
-    """Placeholder for the provider-driven extraction pass.
+    """Re-run the extraction pass for one stored message.
 
-    The local classifier already decides *whether* something is memorable; this
-    task exists for the model-assisted pass that rewrites it as a crisp memory.
-    It reports `awaiting_provider` until an API key is configured.
+    New memories are extracted inline during the chat turn; this task is the
+    hook for reprocessing older messages, for example after the prompt changes
+    or after a provider outage left them with their raw text.
     """
     from app.core.config import settings
 

@@ -17,7 +17,7 @@ from app.models.goals import Goal
 from app.models.system import UserSettings
 from app.providers.base import ChatMessage
 from app.providers.registry import get_ai_provider, get_embedding_provider
-from app.services.memory_engine.extraction import classify
+from app.services.memory_engine.model_extraction import draft_memory_async
 from app.services.memory_service import create_memory, retrieve
 from app.services.reasoning.prompt import build_system_prompt, build_user_context
 
@@ -168,7 +168,7 @@ def _safe_embedding(text: str) -> list[float] | None:
     return asyncio.run(embed_text(text))
 
 
-def complete_turn(
+async def complete_turn(
     session: Session,
     *,
     user_id: uuid.UUID,
@@ -185,6 +185,9 @@ def complete_turn(
     `embedding` is the vector already computed for this message, if any; passing
     it avoids a second provider round trip for the same text. Extraction follows
     the same switch as retrieval: memory off means nothing new is stored.
+
+    Async because the streaming route calls it from inside the event loop, and
+    the extraction pass is a provider call that must not block it.
     """
     assistant_row = Message(
         conversation_id=conversation.id,
@@ -200,23 +203,25 @@ def complete_turn(
     conversation.updated_at = datetime.now(UTC)
     session.commit()
 
-    signals = classify(user_row.content)
     prefs = _settings(session, user_id)
-    if (prefs is None or prefs.memory_enabled) and signals.worth_remembering:
-        try:
-            create_memory(
-                session,
-                user_id=user_id,
-                content=user_row.content,
-                memory_type=signals.memory_type,
-                importance=signals.importance,
-                confidence=signals.confidence,
-                embedding=embedding,
-                source_message_id=user_row.id,
-                source_conversation_id=conversation.id,
-            )
-        except Exception:  # noqa: BLE001 - memory extraction is best-effort here
-            logger.warning("memory extraction failed for message %s", user_row.id)
+    if prefs is None or prefs.memory_enabled:
+        draft = await draft_memory_async(user_row.content)
+        if draft is not None:
+            try:
+                create_memory(
+                    session,
+                    user_id=user_id,
+                    content=draft.content,
+                    memory_type=draft.memory_type,
+                    importance=draft.importance,
+                    confidence=draft.confidence,
+                    embedding=embedding,
+                    source_message_id=user_row.id,
+                    source_conversation_id=conversation.id,
+                    tags=draft.tags,
+                )
+            except Exception:  # noqa: BLE001 - memory extraction is best-effort here
+                logger.warning("memory extraction failed for message %s", user_row.id)
     return assistant_row
 
 

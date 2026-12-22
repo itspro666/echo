@@ -1,5 +1,6 @@
 """Conversations, messages and chat completion."""
 
+import asyncio
 import json
 import uuid
 
@@ -109,16 +110,18 @@ def chat(
         session, user_id=user.id, conversation=conversation, user_message=payload.message
     )
     reply, usage = chat_service.generate_reply(messages)
-    assistant_row = chat_service.complete_turn(
-        session,
-        user_id=user.id,
-        conversation=conversation,
-        user_row=user_row,
-        memories=memories,
-        messages=messages,
-        reply_text=reply,
-        usage=usage,
-        embedding=embedding,
+    assistant_row = asyncio.run(
+        chat_service.complete_turn(
+            session,
+            user_id=user.id,
+            conversation=conversation,
+            user_row=user_row,
+            memories=memories,
+            messages=messages,
+            reply_text=reply,
+            usage=usage,
+            embedding=embedding,
+        )
     )
     return ChatResponse(
         conversation_id=conversation.id,
@@ -165,7 +168,7 @@ def chat_stream(
         except Exception as exc:  # noqa: BLE001 - surfaced to the client as an event
             yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
         reply = "".join(collected)
-        assistant_row = chat_service.complete_turn(
+        assistant_row = await chat_service.complete_turn(
             session,
             user_id=user.id,
             conversation=conversation,
