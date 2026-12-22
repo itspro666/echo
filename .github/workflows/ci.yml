@@ -60,9 +60,47 @@ jobs:
       - name: install
         working-directory: frontend
         run: npm ci
+      - name: lint
+        working-directory: frontend
+        run: npm run lint
       - name: typecheck
         working-directory: frontend
         run: npm run typecheck
+      - name: test
+        working-directory: frontend
+        run: npm test
       - name: build
         working-directory: frontend
         run: npm run build
+
+  images:
+    # The compose stack is the documented way to run ECHO, so the images it
+    # builds are part of the contract. This also proves the frontend image
+    # serves the app and falls through to index.html for client-side routes.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build images
+        run: |
+          docker build -t echo-backend:latest ./backend
+          docker build -t echo-frontend:latest ./frontend
+      - name: serve the frontend image
+        run: |
+          # nginx resolves its upstream host at startup, so give it a host named
+          # `backend` to find. The API itself is not exercised here.
+          docker network create echo-net
+          docker run -d --name backend --network echo-net alpine:3.20 sleep 300
+          docker run -d --name echo-frontend --network echo-net -p 8080:80 \
+            echo-frontend:latest
+
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/ -o /tmp/index.html; then break; fi
+            sleep 1
+          done
+
+          grep -q "<title>ECHO</title>" /tmp/index.html
+          # A client-side route must fall through to index.html, not 404.
+          curl -fsS http://localhost:8080/memories | grep -q 'id="root"'
+      - name: container logs
+        if: failure()
+        run: docker logs echo-frontend || true
