@@ -100,10 +100,12 @@ def chat(
 ):
     """One request in, one grounded answer out."""
     conversation = chat_service.get_or_create_conversation(
-        session, user_id=user.id, conversation_id=payload.conversation_id,
+        session,
+        user_id=user.id,
+        conversation_id=payload.conversation_id,
         first_message=payload.message,
     )
-    user_row, memories, messages = chat_service.prepare_turn(
+    user_row, memories, messages, embedding = chat_service.prepare_turn(
         session, user_id=user.id, conversation=conversation, user_message=payload.message
     )
     reply, usage = chat_service.generate_reply(messages)
@@ -116,6 +118,7 @@ def chat(
         messages=messages,
         reply_text=reply,
         usage=usage,
+        embedding=embedding,
     )
     return ChatResponse(
         conversation_id=conversation.id,
@@ -142,10 +145,12 @@ def chat_stream(
 ):
     """Server-sent events: token deltas, then a final metadata event."""
     conversation = chat_service.get_or_create_conversation(
-        session, user_id=user.id, conversation_id=payload.conversation_id,
+        session,
+        user_id=user.id,
+        conversation_id=payload.conversation_id,
         first_message=payload.message,
     )
-    user_row, memories, messages = chat_service.prepare_turn(
+    user_row, memories, messages, embedding = chat_service.prepare_turn(
         session, user_id=user.id, conversation=conversation, user_message=payload.message
     )
     provider = get_ai_provider()
@@ -168,6 +173,7 @@ def chat_stream(
             memories=memories,
             messages=messages,
             reply_text=reply,
+            embedding=embedding,
         )
         yield f"data: {json.dumps({'type': 'done', 'message_id': str(assistant_row.id)})}\n\n"
 

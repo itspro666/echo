@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -47,7 +48,9 @@ def get_or_create_conversation(
     return conversation
 
 
-def list_messages(session: Session, *, conversation: Conversation, limit: int = 100) -> list[Message]:
+def list_messages(
+    session: Session, *, conversation: Conversation, limit: int = 100
+) -> list[Message]:
     rows = session.scalars(
         select(Message)
         .where(Message.conversation_id == conversation.id)
@@ -90,8 +93,12 @@ def _settings(session: Session, user_id: uuid.UUID) -> UserSettings | None:
 
 def prepare_turn(
     session: Session, *, user_id: uuid.UUID, conversation: Conversation, user_message: str
-) -> tuple[Message, list, list[ChatMessage]]:
-    """Persist the user message, gather context and build the provider messages."""
+) -> tuple[Message, list, list[ChatMessage], list[float] | None]:
+    """Persist the user message, gather context and build the provider messages.
+
+    The query embedding is returned so the caller can reuse it when storing the
+    memory extracted from the same message, instead of paying for it twice.
+    """
     user_row = Message(
         conversation_id=conversation.id,
         user_id=user_id,
@@ -103,9 +110,10 @@ def prepare_turn(
     session.commit()
 
     prefs = _settings(session, user_id)
+    memory_enabled = prefs is None or prefs.memory_enabled
     memories = []
-    if prefs is None or prefs.memory_enabled:
-        query_embedding = None
+    query_embedding: list[float] | None = None
+    if memory_enabled:
         try:
             query_embedding = _safe_embedding(user_message)
         except Exception:  # noqa: BLE001 - retrieval degrades to lexical
@@ -132,24 +140,32 @@ def prepare_turn(
         goals=_active_goals(session, user_id),
         recent_messages=_recent_history(session, conversation),
         user_profile={"language": prefs.preferred_language if prefs else "en"},
-        local_datetime=datetime.now(timezone.utc),
+        local_datetime=datetime.now(UTC),
         timezone_name=prefs.timezone if prefs else "UTC",
     )
     messages = [
         ChatMessage(role="system", content=build_system_prompt()),
         ChatMessage(role="user", content=context),
     ]
-    return user_row, memories, messages
+    return user_row, memories, messages, query_embedding
 
 
-def _safe_embedding(text: str) -> list[float] | None:
-    """Embeddings are optional at runtime: a missing key must not break chat."""
+async def embed_text(text: str) -> list[float] | None:
+    """Embed one string, or return None when no provider is configured."""
     if not settings.openai_api_key:
         return None
     provider = get_embedding_provider()
-    import asyncio
+    return await provider.generate_embedding(text)
 
-    return asyncio.get_event_loop().run_until_complete(provider.generate_embedding(text))
+
+def _safe_embedding(text: str) -> list[float] | None:
+    """Sync entry point for threadpool routes and Celery tasks.
+
+    `asyncio.run` builds a private event loop for the calling thread, so this is
+    safe from a worker thread and never touches a loop that is already running.
+    Callers running inside an event loop must await `embed_text` instead.
+    """
+    return asyncio.run(embed_text(text))
 
 
 def complete_turn(
@@ -162,8 +178,14 @@ def complete_turn(
     messages: list[ChatMessage],
     reply_text: str,
     usage: dict | None = None,
+    embedding: list[float] | None = None,
 ) -> Message:
-    """Persist the assistant reply and schedule memory extraction."""
+    """Persist the assistant reply and schedule memory extraction.
+
+    `embedding` is the vector already computed for this message, if any; passing
+    it avoids a second provider round trip for the same text. Extraction follows
+    the same switch as retrieval: memory off means nothing new is stored.
+    """
     assistant_row = Message(
         conversation_id=conversation.id,
         user_id=user_id,
@@ -175,13 +197,13 @@ def complete_turn(
         },
     )
     session.add(assistant_row)
-    conversation.updated_at = datetime.now(timezone.utc)
+    conversation.updated_at = datetime.now(UTC)
     session.commit()
 
     signals = classify(user_row.content)
-    if signals.worth_remembering:
+    prefs = _settings(session, user_id)
+    if (prefs is None or prefs.memory_enabled) and signals.worth_remembering:
         try:
-            embedding = _safe_embedding(user_row.content)
             create_memory(
                 session,
                 user_id=user_id,
@@ -198,15 +220,18 @@ def complete_turn(
     return assistant_row
 
 
-def generate_reply(messages: list[ChatMessage]) -> tuple[str, dict]:
-    """Call the provider synchronously for the non-streaming endpoint."""
-    import asyncio
-
+async def generate_reply_async(messages: list[ChatMessage]) -> tuple[str, dict]:
+    """Call the provider from inside an event loop."""
     provider = get_ai_provider()
-    result = asyncio.get_event_loop().run_until_complete(provider.generate_response(messages))
+    result = await provider.generate_response(messages)
     usage = {
         "prompt_tokens": result.usage.prompt_tokens,
         "completion_tokens": result.usage.completion_tokens,
         "model": result.model,
     }
     return result.text, usage
+
+
+def generate_reply(messages: list[ChatMessage]) -> tuple[str, dict]:
+    """Call the provider synchronously, for routes that run in the threadpool."""
+    return asyncio.run(generate_reply_async(messages))

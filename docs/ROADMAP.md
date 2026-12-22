@@ -18,7 +18,7 @@
 - [x] Celery worker with queues, beat schedule and task tracking
 - [x] Frontend shell: login, chat with streaming, Memory Center, goals, mood,
       graph, settings
-- [x] 32 backend tests, CI for backend and frontend
+- [x] 42 backend tests, CI for backend and frontend
 
 ## What is deliberately not finished
 

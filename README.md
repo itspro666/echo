@@ -63,14 +63,16 @@ uvicorn app.main:app --reload
 ## Tests
 
 ```bash
-cd backend && pytest -q        # 32 tests, no database or API key needed
+cd backend && pytest -q        # 42 tests, no database or API key needed
 cd frontend && npm run typecheck && npm run build
 ```
 
 The backend suite covers the rules that must not silently break: password
 hashing, token typing and expiry, recency decay, retrieval scoring bounds,
 ranking filters, deduplication, extraction classification and prompt assembly —
-plus API-level checks that protected routes reject unauthenticated callers.
+plus API-level checks that protected routes reject unauthenticated callers, and
+that the provider path works from a threadpool route, an event loop and a Celery
+worker (the three contexts ECHO actually calls it from).
 
 ## Project layout
 

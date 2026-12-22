@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.core.logging import get_logger
 from app.db.session import get_session_factory
@@ -15,13 +15,19 @@ logger = get_logger(__name__)
 
 @celery.task(bind=True, max_retries=3, default_retry_delay=30)
 def embed_memory(self, memory_id: str) -> dict:
-    """Generate and store an embedding for one memory."""
-    from app.services.memory_service import get_memory
+    """Generate and store an embedding for one memory.
+
+    A worker receives a trusted memory id from our own code, so it loads the row
+    directly instead of going through the user-scoped service lookup.
+    """
+    from app.models.memory import Memory
     from app.services.chat_service import _safe_embedding
 
     session = get_session_factory()()
     try:
-        memory = get_memory(session, user_id=None, memory_id=uuid.UUID(memory_id))
+        memory = session.get(Memory, uuid.UUID(memory_id))
+        if memory is None:
+            return {"status": "missing", "memory_id": memory_id}
         vector = _safe_embedding(memory.content)
         if vector is None:
             return {"status": "skipped", "reason": "no embedding provider configured"}
@@ -61,7 +67,7 @@ def consolidate_memories() -> dict:
 
     session = get_session_factory()()
     try:
-        cutoff = datetime.now(timezone.utc).timestamp() - settings.memory_retention_days * 86400
+        cutoff = datetime.now(UTC).timestamp() - settings.memory_retention_days * 86400
         archived = 0
         for memory in session.scalars(
             select(Memory).where(Memory.state == "active", Memory.expires_at.is_not(None))
@@ -103,7 +109,7 @@ def build_user_export(self, request_id: str) -> dict:
         request.status = "processing"
         session.commit()
         request.status = "ready"
-        request.completed_at = datetime.now(timezone.utc)
+        request.completed_at = datetime.now(UTC)
         session.commit()
         return {"status": "ready", "request_id": request_id}
     finally:
