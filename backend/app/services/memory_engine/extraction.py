@@ -10,12 +10,30 @@ from dataclasses import dataclass
 
 FIRST_PERSON = re.compile(r"\b(i|i'm|i've|i'd|i'll|my|me|mine|myself)\b", re.I)
 GOAL_PATTERN = re.compile(r"\b(goal|aim|plan|want to become|trying to|working towards)\b", re.I)
-PREFERENCE_PATTERN = re.compile(r"\b(prefer|like|love|hate|dislike|favourite|favorite|enjoy)\b", re.I)
-PROGRESS_PATTERN = re.compile(r"\b(completed|finished|learned|learnt|started|progress|finished)\b", re.I)
+PREFERENCE_PATTERN = re.compile(
+    r"\b(prefer|like|love|hate|dislike|favourite|favorite|enjoy)\b", re.I
+)
+PROGRESS_PATTERN = re.compile(
+    r"\b(completed|finished|learned|learnt|started|progress|finished)\b", re.I
+)
 DECISION_PATTERN = re.compile(r"\b(decided|chose|will go with|settled on|committed to)\b", re.I)
 
-TRIVIAL = {"hi", "hello", "hey", "thanks", "thank you", "ok", "okay", "cool", "bye", "good morning",
-           "good night", "yes", "no", "sure"}
+TRIVIAL = {
+    "hi",
+    "hello",
+    "hey",
+    "thanks",
+    "thank you",
+    "ok",
+    "okay",
+    "cool",
+    "bye",
+    "good morning",
+    "good night",
+    "yes",
+    "no",
+    "sure",
+}
 
 MIN_CHARS = 15
 

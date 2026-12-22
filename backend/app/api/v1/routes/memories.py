@@ -83,7 +83,10 @@ def update_memory(
     session: Session = Depends(get_session),
 ):
     return memory_service.update_memory(
-        session, user_id=user.id, memory_id=memory_id, changes=payload.model_dump(exclude_unset=True)
+        session,
+        user_id=user.id,
+        memory_id=memory_id,
+        changes=payload.model_dump(exclude_unset=True),
     )
 
 

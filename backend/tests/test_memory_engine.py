@@ -1,24 +1,24 @@
 """Scoring, ranking, deduplication and extraction rules."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.services.memory_engine.extraction import classify, confidence_for_verification
 from app.services.memory_engine.ranking import MemoryCandidate, deduplicate, jaccard, rank_memories
 from app.services.memory_engine.scoring import cosine_similarity, recency_score, retrieval_score
 
-NOW = datetime(2026, 12, 22, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 22, tzinfo=UTC)
 
 
 def candidate(**overrides) -> MemoryCandidate:
-    defaults = dict(
-        id="1",
-        content="I am learning Python to become a backend developer",
-        memory_type="goal",
-        created_at=NOW - timedelta(days=10),
-        importance=0.8,
-        confidence=0.9,
-        similarity=0.7,
-    )
+    defaults = {
+        "id": "1",
+        "content": "I am learning Python to become a backend developer",
+        "memory_type": "goal",
+        "created_at": NOW - timedelta(days=10),
+        "importance": 0.8,
+        "confidence": 0.9,
+        "similarity": 0.7,
+    }
     defaults.update(overrides)
     return MemoryCandidate(**defaults)
 
@@ -42,9 +42,7 @@ def test_cosine_similarity_bounds():
 
 
 def test_retrieval_score_is_bounded():
-    score = retrieval_score(
-        similarity=1.0, created_at=NOW, importance=1.0, confidence=1.0, now=NOW
-    )
+    score = retrieval_score(similarity=1.0, created_at=NOW, importance=1.0, confidence=1.0, now=NOW)
     assert 0.0 <= score <= 1.0
     assert score > 0.95
 

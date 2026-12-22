@@ -74,7 +74,8 @@ def _format_memories(memories: list[dict]) -> str:
         confidence = item.get("confidence", 0.5)
         created = item.get("created_at", "")
         lines.append(
-            f"- [{label}, confidence {confidence:.2f}, recorded {created}] {item.get('content', '')}"
+            f"- [{label}, confidence {confidence:.2f}, recorded {created}] "
+            f"{item.get('content', '')}"
         )
     return "\n".join(lines)
 
@@ -83,7 +84,8 @@ def _format_goals(goals: list[dict]) -> str:
     if not goals:
         return "(none)"
     return "\n".join(
-        f"- {goal.get('title')} ({goal.get('status', 'active')}, {goal.get('progress', 0):.0f}% complete)"
+        f"- {goal.get('title')} "
+        f"({goal.get('status', 'active')}, {goal.get('progress', 0):.0f}% complete)"
         for goal in goals
     )
 
