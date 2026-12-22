@@ -48,7 +48,8 @@ docker compose up -d --build  # postgres, redis, api, worker, frontend
 ```
 
 - API docs: http://localhost:8000/docs
-- App: http://localhost:5173
+- App: http://localhost:5173 — a static build served by nginx, which proxies
+  `/api` to the backend on the same origin (no CORS in the request path)
 
 Without Docker:
 
