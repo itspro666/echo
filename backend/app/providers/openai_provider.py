@@ -17,7 +17,16 @@ from app.providers.base import ChatMessage, CompletionResult, TokenUsage
 
 logger = get_logger(__name__)
 
-RETRYABLE = ("rate_limit", "timeout", "server_error", "overloaded")
+RETRYABLE_STATUS = (408, 409, 429)
+RETRYABLE_NAMES = (
+    "ratelimit",
+    "timeout",
+    "internalserver",
+    "apiconnection",
+    "overloaded",
+    "serviceunavailable",
+    "tryagain",
+)
 
 
 class OpenAIProvider:
@@ -25,8 +34,9 @@ class OpenAIProvider:
 
     name = "openai"
 
-    def __init__(self, api_key: str | None = None, model: str | None = None,
-                 timeout: int | None = None) -> None:
+    def __init__(
+        self, api_key: str | None = None, model: str | None = None, timeout: int | None = None
+    ) -> None:
         self.api_key = api_key or settings.openai_api_key
         self.model = model or settings.llm_model
         self.timeout = timeout or settings.llm_timeout_seconds
@@ -123,8 +133,17 @@ class OpenAIProvider:
 
     @staticmethod
     def _is_retryable(exc: Exception) -> bool:
+        """Rate limits, timeouts, connection drops and 5xx are worth retrying.
+
+        The status code is checked first because the SDK's class names do not
+        contain the words we care about (`RateLimitError` does not spell
+        `rate_limit`); the name check stays as a fallback for wrapped errors.
+        """
+        status = getattr(exc, "status_code", None)
+        if isinstance(status, int) and (status in RETRYABLE_STATUS or status >= 500):
+            return True
         name = type(exc).__name__.lower()
-        return any(marker in name for marker in RETRYABLE)
+        return any(marker in name for marker in RETRYABLE_NAMES)
 
 
 class OpenAIEmbeddingProvider:
@@ -132,8 +151,9 @@ class OpenAIEmbeddingProvider:
 
     name = "openai"
 
-    def __init__(self, api_key: str | None = None, model: str | None = None,
-                 dimensions: int | None = None) -> None:
+    def __init__(
+        self, api_key: str | None = None, model: str | None = None, dimensions: int | None = None
+    ) -> None:
         self.api_key = api_key or settings.openai_api_key
         self.model = model or settings.embedding_model
         self.dimensions = dimensions or settings.embedding_dimensions
