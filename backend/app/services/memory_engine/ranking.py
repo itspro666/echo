@@ -6,87 +6,6 @@ from datetime import UTC, datetime
 from app.services.memory_engine.scoring import retrieval_score
 
 
-_STOP_WORDS = {
-    "a",
-    "am",
-    "an",
-    "and",
-    "are",
-    "as",
-    "at",
-    "be",
-    "been",
-    "being",
-    "but",
-    "by",
-    "for",
-    "from",
-    "had",
-    "has",
-    "have",
-    "he",
-    "her",
-    "here",
-    "him",
-    "his",
-    "i",
-    "if",
-    "in",
-    "into",
-    "is",
-    "it",
-    "its",
-    "me",
-    "my",
-    "of",
-    "on",
-    "or",
-    "our",
-    "she",
-    "so",
-    "that",
-    "the",
-    "their",
-    "them",
-    "there",
-    "they",
-    "this",
-    "to",
-    "us",
-    "was",
-    "we",
-    "were",
-    "what",
-    "when",
-    "where",
-    "which",
-    "who",
-    "will",
-    "with",
-    "you",
-    "your",
-}
-_NEGATION_WORDS = {
-    "cannot",
-    "can't",
-    "cant",
-    "don't",
-    "dont",
-    "doesn't",
-    "doesnt",
-    "isn't",
-    "isnt",
-    "never",
-    "neither",
-    "no",
-    "nor",
-    "not",
-    "without",
-    "won't",
-    "wont",
-}
-
-
 @dataclass
 class MemoryCandidate:
     """A memory plus the signals needed to rank it."""
@@ -153,16 +72,9 @@ def deduplicate(candidates: list[MemoryCandidate]) -> list[MemoryCandidate]:
 
 
 def is_duplicate_content(left: str, right: str) -> bool:
-    """Match only the same content-bearing tokens and preserve negated facts."""
+    """Match only the same ordered words, ignoring case and punctuation."""
     left_normalized = normalize_memory_text(left)
-    right_normalized = normalize_memory_text(right)
-    if not left_normalized or not right_normalized:
-        return False
-    if bool(_NEGATION_WORDS.intersection(_tokens(left))) != bool(
-        _NEGATION_WORDS.intersection(_tokens(right))
-    ):
-        return False
-    return left_normalized == right_normalized
+    return bool(left_normalized) and left_normalized == normalize_memory_text(right)
 
 
 def normalize_memory_text(content: str) -> str:
@@ -176,7 +88,7 @@ def _tokens(content: str) -> list[str]:
         character if character.isalnum() or character == "'" else " "
         for character in normalized
     )
-    return [token for token in cleaned.split() if token not in _STOP_WORDS]
+    return cleaned.split()
 
 def jaccard(left: str, right: str) -> float:
     """Token overlap between two strings, in [0, 1]."""
