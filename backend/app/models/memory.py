@@ -66,6 +66,12 @@ class Memory(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     source_conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True
     )
+    superseded_by_memory_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("memories.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     embedding: Mapped[list[float] | None] = mapped_column(
         Vector(settings.embedding_dimensions), nullable=True
     )
@@ -78,7 +84,9 @@ class Memory(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     versions: Mapped[list["MemoryVersion"]] = relationship(
-        back_populates="memory", cascade="all, delete-orphan"
+        back_populates="memory",
+        cascade="all, delete-orphan",
+        foreign_keys="MemoryVersion.memory_id",
     )
 
     __table_args__ = (
@@ -91,7 +99,7 @@ class Memory(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 
 class MemoryVersion(Base, UUIDPrimaryKeyMixin):
-    """A content revision or duplicate observation with its own source provenance."""
+    """A content revision, duplicate observation, or user-reviewed conflict event."""
 
     __tablename__ = "memory_versions"
 
@@ -111,9 +119,18 @@ class MemoryVersion(Base, UUIDPrimaryKeyMixin):
     source_conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True
     )
+    related_memory_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("memories.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
-    memory: Mapped["Memory"] = relationship(back_populates="versions")
+    memory: Mapped["Memory"] = relationship(
+        back_populates="versions",
+        foreign_keys=[memory_id],
+    )
 
 
 class MemoryEntity(Base, UUIDPrimaryKeyMixin, TimestampMixin):

@@ -1,5 +1,7 @@
 """Memory Center: inspect, search, edit, confirm and delete memories."""
 
+# ruff: noqa: B008  # FastAPI dependencies are intentionally declared with Depends defaults.
+
 import uuid
 
 from fastapi import APIRouter, Depends, Query
@@ -8,7 +10,16 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_session
 from app.models.account import User
 from app.schemas.common import MessageResponse
-from app.schemas.memory import MemoryCreate, MemoryOut, MemorySearchRequest, MemoryUpdate
+from app.schemas.memory import (
+    MemoryConflictOut,
+    MemoryConflictRequest,
+    MemoryConflictResolutionRequest,
+    MemoryCreate,
+    MemoryOut,
+    MemorySearchRequest,
+    MemoryUpdate,
+    MemoryVersionOut,
+)
 from app.services import memory_service
 
 router = APIRouter(prefix="/memories", tags=["memories"])
@@ -66,6 +77,20 @@ def search_memories(
     return [memory_service.get_memory(session, user_id=user.id, memory_id=mid) for mid in ids]
 
 
+@router.get("/{memory_id}/versions", response_model=list[MemoryVersionOut])
+def list_memory_versions(
+    memory_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Inspect source-preserving revisions and conflict-resolution events."""
+    return memory_service.list_memory_versions(
+        session,
+        user_id=user.id,
+        memory_id=memory_id,
+    )
+
+
 @router.get("/{memory_id}", response_model=MemoryOut)
 def get_memory(
     memory_id: uuid.UUID,
@@ -83,8 +108,46 @@ def update_memory(
     session: Session = Depends(get_session),
 ):
     return memory_service.update_memory(
-        session, user_id=user.id, memory_id=memory_id, changes=payload.model_dump(exclude_unset=True)
+        session,
+        user_id=user.id,
+        memory_id=memory_id,
+        changes=payload.model_dump(exclude_unset=True),
     )
+
+
+@router.post("/{memory_id}/dispute", response_model=MemoryConflictOut)
+def flag_memory_conflict(
+    memory_id: uuid.UUID,
+    payload: MemoryConflictRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Let the user explicitly flag two same-type memories as conflicting."""
+    memory, related = memory_service.flag_memory_conflict(
+        session,
+        user_id=user.id,
+        memory_id=memory_id,
+        related_memory_id=payload.related_memory_id,
+    )
+    return {"memory": memory, "related_memory": related}
+
+
+@router.post("/{memory_id}/resolve-conflict", response_model=MemoryConflictOut)
+def resolve_memory_conflict(
+    memory_id: uuid.UUID,
+    payload: MemoryConflictResolutionRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Confirm both disputed memories or supersede the related record."""
+    memory, related = memory_service.resolve_memory_conflict(
+        session,
+        user_id=user.id,
+        memory_id=memory_id,
+        related_memory_id=payload.related_memory_id,
+        resolution=payload.resolution,
+    )
+    return {"memory": memory, "related_memory": related}
 
 
 @router.post("/{memory_id}/confirm", response_model=MemoryOut)
