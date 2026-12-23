@@ -133,11 +133,15 @@ export default function MemoryCenter() {
     () => activeMemories.filter((memory) => selectedIds.includes(memory.id)),
     [activeMemories, selectedIds],
   );
-  const visible = query.trim() ? search.data ?? [] : activeMemories;
+  // The same two-character minimum that starts a request also decides whether a
+  // response may be shown: below it there is no current search, so the previous
+  // results are not results for what is in the field.
+  const searching = query.trim().length >= 2;
+  const visible = searching ? search.data ?? [] : activeMemories;
   // A failed search is not an empty result, so it gets its own message instead
   // of the empty state. React Query clears a mutation's data when a new one
   // starts, so no stale list survives beside the error.
-  const searchFailed = Boolean(query.trim()) && search.isError;
+  const searchFailed = searching && search.isError;
   const pairReady = selected.length === 2 && selected[0].memory_type === selected[1].memory_type;
 
   const toggleSelected = (id: string) => {
