@@ -171,6 +171,86 @@ describe("MemoryTimeline", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(25);
   });
 
+  it("reports the window state to assistive technology and collapses again", () => {
+    const versions = Array.from({ length: 25 }, (_unused, index) =>
+      version({ id: `v${index}`, version: index + 1 }),
+    );
+    renderTimeline({ versions });
+
+    const collapsed = screen.getByRole("button", { name: "Show all 25 events" });
+    expect(collapsed.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getAllByRole("listitem")).toHaveLength(20);
+
+    fireEvent.click(collapsed);
+
+    const expanded = screen.getByRole("button", { name: "Show latest 20 events" });
+    expect(expanded.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getAllByRole("listitem")).toHaveLength(25);
+
+    fireEvent.click(expanded);
+
+    expect(
+      screen.getByRole("button", { name: "Show all 25 events" }).getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(screen.getAllByRole("listitem")).toHaveLength(20);
+  });
+
+  it("points aria-controls at the event list it reveals", () => {
+    const versions = Array.from({ length: 25 }, (_unused, index) =>
+      version({ id: `v${index}`, version: index + 1 }),
+    );
+    renderTimeline({ versions });
+
+    const button = screen.getByRole("button", { name: /show all/i });
+    const controlled = document.getElementById(button.getAttribute("aria-controls") ?? "");
+
+    expect(controlled).not.toBeNull();
+    expect(controlled?.tagName).toBe("OL");
+    expect(within(controlled as HTMLElement).getAllByRole("listitem")).toHaveLength(20);
+  });
+
+  it("offers no window control when the whole history is already shown", () => {
+    renderTimeline({ versions: [version({ id: "a" }), version({ id: "b", version: 2 })] });
+
+    expect(screen.queryByRole("button", { name: /show all|show latest/i })).toBeNull();
+  });
+
+  it("keeps two timelines on the same page independent", () => {
+    const versions = Array.from({ length: 25 }, (_unused, index) =>
+      version({ id: `v${index}`, version: index + 1 }),
+    );
+    render(
+      <>
+        <MemoryTimeline
+          memory={memory({ id: "first" })}
+          versions={versions}
+          isLoading={false}
+          isError={false}
+          onClose={() => {}}
+        />
+        <MemoryTimeline
+          memory={memory({ id: "second" })}
+          versions={versions}
+          isLoading={false}
+          isError={false}
+          onClose={() => {}}
+        />
+      </>,
+    );
+
+    const [first, second] = screen.getAllByRole("button", { name: "Show all 25 events" });
+    expect(first.getAttribute("aria-controls")).not.toBe(second.getAttribute("aria-controls"));
+
+    fireEvent.click(first);
+
+    expect(
+      screen.getByRole("button", { name: "Show latest 20 events" }).getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(
+      screen.getByRole("button", { name: "Show all 25 events" }).getAttribute("aria-expanded"),
+    ).toBe("false");
+  });
+
   it("renders a long memory body without truncating it in the DOM", () => {
     const long = "x".repeat(4000);
     renderTimeline({ versions: [version({ content: long })] });
