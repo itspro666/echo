@@ -9,6 +9,7 @@ without a user filter.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import func, or_, select
@@ -649,6 +650,44 @@ def list_memory_versions(
             .order_by(MemoryVersion.version.asc())
         ).all()
     )
+
+
+def list_memory_versions_batch(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    memory_ids: Sequence[uuid.UUID],
+) -> dict[uuid.UUID, list[MemoryVersion]]:
+    """Return version histories for several owned memories in two queries.
+
+    Mirrors `list_memory_versions` per memory — same ownership rule, same
+    ascending version order — but the ownership check and the history fetch are
+    each a single query for the whole batch. Ids the caller does not own are
+    simply absent from the result, so a mixed request reveals nothing about
+    another user's records.
+    """
+    if not memory_ids:
+        return {}
+
+    # Duplicate ids are harmless: `IN` returns each row once and the histories are
+    # keyed by memory id, so a repeated id cannot produce a repeated entry.
+    owned = list(
+        session.scalars(
+            select(Memory.id).where(Memory.user_id == user_id, Memory.id.in_(memory_ids))
+        ).all()
+    )
+    if not owned:
+        return {}
+
+    histories: dict[uuid.UUID, list[MemoryVersion]] = {memory_id: [] for memory_id in owned}
+    rows = session.scalars(
+        select(MemoryVersion)
+        .where(MemoryVersion.memory_id.in_(owned))
+        .order_by(MemoryVersion.memory_id, MemoryVersion.version.asc())
+    ).all()
+    for version in rows:
+        histories[version.memory_id].append(version)
+    return histories
 
 
 def save_embedding_if_content_unchanged(

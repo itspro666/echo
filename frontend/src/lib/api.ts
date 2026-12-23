@@ -1,3 +1,5 @@
+import type { MemoryVersion } from "./types";
+
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 const ACCESS_KEY = "echo.access";
 const REFRESH_KEY = "echo.refresh";
@@ -70,6 +72,23 @@ export const api = {
     request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
 };
+
+/**
+ * Version histories for several memories in one request.
+ *
+ * The response only contains memories the caller owns; a missing key means the
+ * memory is not theirs or does not exist, and the two are deliberately
+ * indistinguishable. An empty id list short-circuits without a request.
+ */
+export async function fetchVersionHistories(
+  memoryIds: string[],
+): Promise<Record<string, MemoryVersion[]>> {
+  if (memoryIds.length === 0) return {};
+  const response = await request<{ versions: Record<string, MemoryVersion[]> }>(
+    `/memories/versions?ids=${encodeURIComponent(memoryIds.join(","))}`,
+  );
+  return response.versions;
+}
 
 export async function streamChat(
   message: string,

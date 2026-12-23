@@ -73,6 +73,19 @@ class MemoryVersionOut(ORMModel):
     created_at: datetime
 
 
+class MemoryVersionBatchOut(BaseModel):
+    """Version histories for several memories, grouped by memory id.
+
+    Only memories owned by the caller appear as keys. A key with an empty list
+    means the memory is the caller's and has no versions. A requested id that is
+    absent from the mapping is either not the caller's or does not exist, and
+    those two cases are deliberately indistinguishable so the response cannot
+    reveal another user's records.
+    """
+
+    versions: dict[uuid.UUID, list[MemoryVersionOut]]
+
+
 class MemoryConflictRequest(BaseModel):
     related_memory_id: uuid.UUID
 

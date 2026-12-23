@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api } from "../lib/api";
+import { api, fetchVersionHistories } from "../lib/api";
 import type { Memory, MemoryVersion } from "../lib/types";
-import { getRelatedMemoryId, splitMemories } from "../lib/memory-conflicts";
+import { splitMemories } from "../lib/memory-conflicts";
+import ConflictReviewCard from "../components/ConflictReviewCard";
 import MemoryTimeline from "../components/MemoryTimeline";
 
 const TYPES = [
@@ -46,6 +47,17 @@ export default function MemoryCenter() {
     queryFn: () => api.get<MemoryVersion[]>(`/memories/${openMemoryId}/versions`),
     enabled: Boolean(openMemoryId),
   });
+  const disputedIds = useMemo(
+    () => disputedMemories.map((memory) => memory.id),
+    [disputedMemories],
+  );
+  const { data: disputedVersions = {}, isLoading: disputedVersionsLoading } = useQuery({
+    // Keyed by the id list: a re-render reuses the cached result, and a changed
+    // list is a different key, so a stale response can never land on new data.
+    queryKey: ["memory-versions-batch", disputedIds],
+    queryFn: () => fetchVersionHistories(disputedIds),
+    enabled: disputedIds.length > 0,
+  });
   const timelineMemory = useMemo(
     () => [...memories, ...disputedMemories].find((memory) => memory.id === timelineId) ?? null,
     [memories, disputedMemories, timelineId],
@@ -56,6 +68,7 @@ export default function MemoryCenter() {
     if (openMemoryId) {
       await queryClient.invalidateQueries({ queryKey: ["memory-versions", openMemoryId] });
     }
+    await queryClient.invalidateQueries({ queryKey: ["memory-versions-batch"] });
   };
 
   const confirm = useMutation({
@@ -218,6 +231,8 @@ export default function MemoryCenter() {
             key={memory.id}
             memory={memory}
             disputed={disputedMemories}
+            versions={disputedVersions[memory.id] ?? []}
+            versionsLoading={disputedVersionsLoading}
             onHistory={() => setHistoryId(memory.id)}
             onResolve={(relatedId, resolution) => resolve.mutate({
               memoryId: memory.id, relatedId, resolution,
@@ -266,53 +281,3 @@ export default function MemoryCenter() {
   );
 }
 
-
-function ConflictReviewCard({
-  memory,
-  disputed,
-  onHistory,
-  onResolve,
-  pending,
-}: {
-  memory: Memory;
-  disputed: Memory[];
-  onHistory: () => void;
-  onResolve: (relatedId: string, resolution: "keep_both" | "supersede_related") => void;
-  pending: boolean;
-}) {
-  const { data: versions = [], isLoading } = useQuery({
-    queryKey: ["memory-versions", memory.id],
-    queryFn: () => api.get<MemoryVersion[]>(`/memories/${memory.id}/versions`),
-  });
-  const relatedId = getRelatedMemoryId(versions);
-  const related = disputed.find((item) => item.id === relatedId);
-
-  return (
-    <article className="card space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm">{memory.content}</p>
-          <p className="mt-1 text-xs text-ink-500">{memory.memory_type} · disputed</p>
-          {isLoading && <p className="mt-1 text-xs text-ink-500">Finding the linked memory...</p>}
-          {related && <p className="mt-2 text-sm"><span className="font-medium">Related memory:</span> {related.content}</p>}
-          {!isLoading && !related && (
-            <p className="mt-1 text-xs text-red-600">
-              The linked memory is not available in this list. No resolution action is offered.
-            </p>
-          )}
-        </div>
-        <button className="btn-ghost" onClick={onHistory}>Source history</button>
-      </div>
-      {related && (
-        <div className="flex flex-wrap gap-2">
-          <button className="btn-ghost" disabled={pending}
-            onClick={() => onResolve(related.id, "keep_both")}>Keep both</button>
-          <button className="btn-ghost" disabled={pending}
-            onClick={() => onResolve(related.id, "supersede_related")}>
-            Keep this; supersede related
-          </button>
-        </div>
-      )}
-    </article>
-  );
-}
