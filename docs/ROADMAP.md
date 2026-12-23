@@ -29,7 +29,7 @@
 
 | Gap | Why it is open | What it needs |
 |---|---|---|
-| Extraction precision evaluation | The provider pipeline is implemented, but its precision has not been measured against labelled conversations | Curated labelled conversation set, precision/recall review, and thresholds before broader automatic use |
+| Extraction precision measurement | The harness and a 21-message labelled set are implemented ([PR #28](https://github.com/itspro666/echo/pull/28)), but no run has been executed: there is no provider key in the development environment, and a score without a real run would be fabricated | Run `python -m app.services.memory_engine.evaluation` with `ECHO_OPENAI_API_KEY`, then review failures and set thresholds; grow the set from real conversations afterwards |
 | Assisted conflict suggestions | User-selected conflict pairs, explicit keep-both or supersede decisions, source-preserving version events, supersession links and the Memory Center review UI are implemented; ECHO deliberately does not infer conflicts on its own | Only pursue after extraction precision is measured; suggestions must stay advisory and user-confirmed |
 | Tool framework | Specified in section 10, not implemented | Tool registry, schemas, confirmation UI |
 | Billing | Schema exists | A payment provider and webhooks |
@@ -38,8 +38,9 @@
 
 ## Next three things, in order
 
-1. Measure provider-assisted extraction precision against a labelled set of
-   conversations before broadening automatic memory promotion.
+1. Run the extraction evaluation against the real provider, review the failures
+   it reports, and set precision/recall thresholds from the result. The harness
+   is ready; the number is not, and it needs `ECHO_OPENAI_API_KEY`.
 2. Decide whether the API should expose soft-deleted memories: `list_memories`
    excludes `deleted_at` rows unconditionally, so `state="deleted"` can never
    match, and the UI has no way to show what was removed.
