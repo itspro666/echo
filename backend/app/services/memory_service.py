@@ -208,11 +208,12 @@ def find_duplicate(
     memory_type: str = "personal_fact",
     embedding: list[float] | None = None,
 ) -> Memory | None:
-    """Find a same-type duplicate using vectors and a deterministic lexical fallback.
+    """Find a token-equivalent duplicate using a vector shortlist and lexical fallback.
 
     The lexical query is always run, including when embeddings are not supplied
     or older memories have not been embedded yet. Candidate rows are user-scoped
-    and locked before a provenance observation is appended.
+    and locked before a provenance observation is appended. Embedding similarity
+    only broadens candidate discovery; it never overrides changed text tokens.
     """
     normalized_content = (content or "").strip()
     if not normalized_content:
