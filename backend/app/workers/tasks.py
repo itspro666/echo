@@ -615,6 +615,7 @@ def extract_memories(
                 Message.role == "user",
                 Conversation.id == parsed_conversation_id,
                 Conversation.user_id == parsed_user_id,
+                Conversation.status != "deleted",
             )
         )
         if message is None:
@@ -667,6 +668,40 @@ def extract_memories(
         ):
             session.rollback()
             return {"status": "stale_worker"}
+
+        current_message = session.scalar(
+            select(Message)
+            .join(Conversation, Message.conversation_id == Conversation.id)
+            .where(
+                Message.id == parsed_message_id,
+                Message.user_id == parsed_user_id,
+                Message.conversation_id == parsed_conversation_id,
+                Message.role == "user",
+                Conversation.id == parsed_conversation_id,
+                Conversation.user_id == parsed_user_id,
+                Conversation.status != "deleted",
+            )
+        )
+        if current_message is None:
+            _complete_embedding_job(job)
+            session.commit()
+            return {"status": "not_found"}
+        if current_message.content != source_message:
+            _reschedule_embedding_job(
+                job,
+                reason="source_message_changed_during_extraction",
+                delay=timedelta(seconds=5),
+            )
+            session.commit()
+            return {"status": "retry_scheduled"}
+
+        current_prefs = session.scalar(
+            select(UserSettings).where(UserSettings.user_id == parsed_user_id)
+        )
+        if current_prefs is not None and not current_prefs.memory_enabled:
+            _complete_embedding_job(job)
+            session.commit()
+            return {"status": "memory_disabled"}
 
         existing_contents = {
             " ".join(value.split()).casefold()
