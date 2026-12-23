@@ -81,15 +81,15 @@ def deduplicate(candidates: list[MemoryCandidate]) -> list[MemoryCandidate]:
 
 def is_duplicate_content(left: str, right: str) -> bool:
     """Match only the same content-bearing tokens and preserve negated facts."""
-    left_tokens = _tokens(left)
-    right_tokens = _tokens(right)
-    if not left_tokens or not right_tokens:
+    left_normalized = normalize_memory_text(left)
+    right_normalized = normalize_memory_text(right)
+    if not left_normalized or not right_normalized:
         return False
     if bool(_NEGATION_PATTERN.search(left.lower())) != bool(
         _NEGATION_PATTERN.search(right.lower())
     ):
         return False
-    return left_tokens == right_tokens
+    return left_normalized == right_normalized
 
 
 def normalize_memory_text(content: str) -> str:
