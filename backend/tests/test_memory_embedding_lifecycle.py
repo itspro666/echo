@@ -1,7 +1,7 @@
 """Memory creation, editing, and durable embedding-outbox tests."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -164,7 +164,7 @@ def test_outbox_insert_is_idempotent_and_contains_owner_and_memory_ids(monkeypat
     }
     assert params["dedupe_key"] == f"memory_embedding:{memory.id}"
     assert isinstance(params["available_at"], datetime)
-    assert params["available_at"].tzinfo == timezone.utc
+    assert params["available_at"].tzinfo == UTC
 
 
 def test_duplicate_outbox_key_is_a_safe_noop(monkeypatch):
