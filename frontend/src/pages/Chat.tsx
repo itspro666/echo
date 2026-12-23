@@ -159,6 +159,7 @@ export default function Chat() {
         <form onSubmit={send} className="flex gap-2">
           <input
             className="input"
+            aria-label="Send a message"
             placeholder="Message ECHO..."
             value={input}
             onChange={(event) => setInput(event.target.value)}

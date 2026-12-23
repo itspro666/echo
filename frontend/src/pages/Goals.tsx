@@ -43,6 +43,7 @@ export default function Goals() {
       <form onSubmit={onSubmit} className="flex gap-2">
         <input
           className="input"
+          aria-label="New goal title"
           placeholder="Add a goal, e.g. Become a backend developer"
           value={title}
           onChange={(event) => setTitle(event.target.value)}
