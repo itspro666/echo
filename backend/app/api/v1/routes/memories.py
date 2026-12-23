@@ -8,7 +8,15 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_session
 from app.models.account import User
 from app.schemas.common import MessageResponse
-from app.schemas.memory import MemoryCreate, MemoryOut, MemorySearchRequest, MemoryUpdate
+from app.schemas.memory import (
+    MemoryConflictOut,
+    MemoryConflictRequest,
+    MemoryConflictResolutionRequest,
+    MemoryCreate,
+    MemoryOut,
+    MemorySearchRequest,
+    MemoryUpdate,
+)
 from app.services import memory_service
 
 router = APIRouter(prefix="/memories", tags=["memories"])
@@ -85,6 +93,41 @@ def update_memory(
     return memory_service.update_memory(
         session, user_id=user.id, memory_id=memory_id, changes=payload.model_dump(exclude_unset=True)
     )
+
+
+@router.post("/{memory_id}/dispute", response_model=MemoryConflictOut)
+def flag_memory_conflict(
+    memory_id: uuid.UUID,
+    payload: MemoryConflictRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Let the user explicitly flag two same-type memories as conflicting."""
+    memory, related = memory_service.flag_memory_conflict(
+        session,
+        user_id=user.id,
+        memory_id=memory_id,
+        related_memory_id=payload.related_memory_id,
+    )
+    return {"memory": memory, "related_memory": related}
+
+
+@router.post("/{memory_id}/resolve-conflict", response_model=MemoryConflictOut)
+def resolve_memory_conflict(
+    memory_id: uuid.UUID,
+    payload: MemoryConflictResolutionRequest,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Confirm both disputed memories or supersede the related record."""
+    memory, related = memory_service.resolve_memory_conflict(
+        session,
+        user_id=user.id,
+        memory_id=memory_id,
+        related_memory_id=payload.related_memory_id,
+        resolution=payload.resolution,
+    )
+    return {"memory": memory, "related_memory": related}
 
 
 @router.post("/{memory_id}/confirm", response_model=MemoryOut)
