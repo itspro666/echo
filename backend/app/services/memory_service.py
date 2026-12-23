@@ -306,7 +306,8 @@ def retrieve(
     if query_embedding is not None:
         distance = Memory.embedding.cosine_distance(query_embedding)
         rows = session.execute(
-            base.where(Memory.embedding.is_not(None)).add_columns(distance.label("distance"))
+            base.where(Memory.embedding.is_not(None))
+            .add_columns(distance.label("distance"))
             .order_by(distance)
             .limit(limit * 4)
         ).all()
@@ -517,10 +518,7 @@ def flag_memory_conflict(
         memory_id=memory_id,
         related_memory_id=related_memory_id,
     )
-    if (
-        memory.verification_status == "disputed"
-        or related.verification_status == "disputed"
-    ):
+    if memory.verification_status == "disputed" or related.verification_status == "disputed":
         same_open_pair = (
             memory.verification_status == "disputed"
             and related.verification_status == "disputed"
@@ -628,9 +626,7 @@ def delete_memory(session: Session, *, user_id: uuid.UUID, memory_id: uuid.UUID)
 
 
 def get_memory(session: Session, *, user_id: uuid.UUID, memory_id: uuid.UUID) -> Memory:
-    memory = session.scalar(
-        select(Memory).where(Memory.id == memory_id, Memory.user_id == user_id)
-    )
+    memory = session.scalar(select(Memory).where(Memory.id == memory_id, Memory.user_id == user_id))
     if memory is None:
         raise NotFoundError("memory not found")
     return memory

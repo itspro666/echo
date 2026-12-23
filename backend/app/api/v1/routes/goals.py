@@ -1,7 +1,7 @@
 """Goals and milestones."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
@@ -61,7 +61,7 @@ def create_goal(
                 description=milestone.description,
                 position=milestone.position or index,
                 status="pending",
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
         )
     session.commit()
@@ -79,7 +79,7 @@ def update_goal(
     for field_name, value in payload.model_dump(exclude_unset=True).items():
         setattr(goal, field_name, value)
     if payload.status == "completed" and goal.completed_at is None:
-        goal.completed_at = datetime.now(timezone.utc)
+        goal.completed_at = datetime.now(UTC)
         goal.progress_percentage = 100.0
     session.commit()
     return goal
@@ -99,7 +99,7 @@ def add_milestone(
         description=payload.description,
         position=payload.position,
         status="pending",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     session.add(milestone)
     session.commit()
@@ -122,7 +122,7 @@ def complete_milestone(
     if milestone is None:
         raise NotFoundError("milestone not found")
     milestone.status = "completed"
-    milestone.completed_at = datetime.now(timezone.utc)
+    milestone.completed_at = datetime.now(UTC)
     total = max(1, len(goal.milestones))
     done = len([item for item in goal.milestones if item.status == "completed"])
     goal.progress_percentage = round(100.0 * done / total, 1)

@@ -25,8 +25,9 @@ class OpenAIProvider:
 
     name = "openai"
 
-    def __init__(self, api_key: str | None = None, model: str | None = None,
-                 timeout: int | None = None) -> None:
+    def __init__(
+        self, api_key: str | None = None, model: str | None = None, timeout: int | None = None
+    ) -> None:
         self.api_key = api_key or settings.openai_api_key
         self.model = model or settings.llm_model
         self.timeout = timeout or settings.llm_timeout_seconds
@@ -140,8 +141,9 @@ class OpenAIEmbeddingProvider:
 
     name = "openai"
 
-    def __init__(self, api_key: str | None = None, model: str | None = None,
-                 dimensions: int | None = None) -> None:
+    def __init__(
+        self, api_key: str | None = None, model: str | None = None, dimensions: int | None = None
+    ) -> None:
         self.api_key = api_key or settings.openai_api_key
         self.model = model or settings.embedding_model
         self.dimensions = dimensions or settings.embedding_dimensions

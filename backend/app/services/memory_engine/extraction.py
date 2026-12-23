@@ -16,12 +16,8 @@ GOAL_PATTERN = re.compile(r"\b(goal|aim|plan|want to become|trying to|working to
 PREFERENCE_PATTERN = re.compile(
     r"\b(prefer|like|love|hate|dislike|favourite|favorite|enjoy)\b", re.I
 )
-PROGRESS_PATTERN = re.compile(
-    r"\b(completed|finished|learned|learnt|started|progress)\b", re.I
-)
-DECISION_PATTERN = re.compile(
-    r"\b(decided|chose|will go with|settled on|committed to)\b", re.I
-)
+PROGRESS_PATTERN = re.compile(r"\b(completed|finished|learned|learnt|started|progress)\b", re.I)
+DECISION_PATTERN = re.compile(r"\b(decided|chose|will go with|settled on|committed to)\b", re.I)
 
 TRIVIAL = {
     "hi",
