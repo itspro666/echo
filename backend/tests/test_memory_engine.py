@@ -126,6 +126,10 @@ def test_duplicate_rule_preserves_word_order():
     )
 
 
+def test_duplicate_rule_preserves_prepositions():
+    assert not is_duplicate_content("I work in Delhi", "I work on Delhi")
+
+
 def test_nearby_but_changed_tokens_are_not_automatically_merged():
     assert not is_duplicate_content(
         "I prefer practical coding examples",
