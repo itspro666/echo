@@ -45,7 +45,7 @@ The task currently archives expired active memories. It does not merge duplicate
 
 **Recommended correction:** Rename/document the current retention operation accurately, then implement consolidation as a separate reviewed operation with provenance-preserving merge and explicit conflict handling. Do not automatically discard contradictory history.
 
-### P1 — Memory content edits can leave stale embeddings
+### Resolved in PR #6 — Memory edits invalidate stale embeddings
 
 **Evidence:** `backend/app/services/memory_service.py`, `update_memory` and `_apply_update`.
 
@@ -53,7 +53,7 @@ When a user changes memory content, the service updates the text and writes a ve
 
 **Impact:** Hybrid retrieval can rank a changed memory based on semantically stale vector data.
 
-**Recommended correction:** On content edits, clear the embedding and enqueue a user-scoped re-embedding task (or regenerate it through a reliable transactional/outbox flow). Track embedding state/model metadata so failed jobs are observable and retryable.
+**Resolution in PR #6:** Content edits clear the stale embedding and enqueue a user-scoped job through the durable lifecycle. Workers verify that source content is unchanged before saving a vector, so an old result cannot overwrite a newer edit.
 
 ### P2 — Near-duplicate ranking helper is not used by retrieval
 
