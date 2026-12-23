@@ -21,7 +21,13 @@ from app.core.logging import get_logger
 from app.models.memory import Memory, MemoryAccessLog, MemoryVersion
 from app.models.system import BackgroundJob
 from app.services.memory_engine.extraction import confidence_for_verification
-from app.services.memory_engine.ranking import MemoryCandidate, rank_memories
+from app.services.memory_engine.ranking import (
+    MemoryCandidate,
+    deduplicate,
+    is_duplicate_content,
+    jaccard,
+    rank_memories,
+)
 
 logger = get_logger(__name__)
 
@@ -77,6 +83,50 @@ def _as_candidate(memory: Memory, similarity: float = 0.0) -> MemoryCandidate:
     )
 
 
+def _record_duplicate_observation(
+    memory: Memory,
+    *,
+    content: str,
+    source_message_id: uuid.UUID | None,
+    source_conversation_id: uuid.UUID | None,
+) -> bool:
+    """Retain each distinct source as an observation without rewriting the memory."""
+    if source_message_id is None and source_conversation_id is None:
+        return False
+
+    normalized_content = content.strip()
+    versions = memory.versions
+    if any(
+        version.change_reason == "duplicate_observed"
+        and version.content == normalized_content
+        and version.source_message_id == source_message_id
+        and version.source_conversation_id == source_conversation_id
+        for version in versions
+    ):
+        return False
+
+    if (
+        memory.source_message_id == source_message_id
+        and memory.source_conversation_id == source_conversation_id
+        and memory.content == normalized_content
+    ):
+        return False
+
+    next_version = 1 + max((version.version for version in versions), default=0)
+    versions.append(
+        MemoryVersion(
+            version=next_version,
+            content=normalized_content,
+            change_reason="duplicate_observed",
+            changed_by="system",
+            source_message_id=source_message_id,
+            source_conversation_id=source_conversation_id,
+            created_at=datetime.now(UTC),
+        )
+    )
+    return True
+
+
 def create_memory(
     session: Session,
     *,
@@ -92,20 +142,36 @@ def create_memory(
     tags: list[str] | None = None,
     commit: bool = True,
 ) -> Memory:
-    """Store a memory, first checking for a near-duplicate to update instead."""
-    if embedding is not None:
-        duplicate = find_duplicate(session, user_id=user_id, embedding=embedding)
-        if duplicate is not None:
-            logger.info("memory merged into existing record %s", duplicate.id)
-            _apply_update(session, duplicate, content=content, reason="merged_duplicate")
-            duplicate.embedding = embedding
-            if commit:
-                session.commit()
-            return duplicate
+    """Store a memory, recording source evidence when it matches an existing one."""
+    normalized_content = content.strip()
+    duplicate = find_duplicate(
+        session,
+        user_id=user_id,
+        content=normalized_content,
+        memory_type=memory_type,
+        embedding=embedding,
+    )
+    if duplicate is not None:
+        _record_duplicate_observation(
+            duplicate,
+            content=normalized_content,
+            source_message_id=source_message_id,
+            source_conversation_id=source_conversation_id,
+        )
+        # Only reuse a supplied vector when it was generated for the exact
+        # canonical text. A paraphrase must never inherit another text's vector.
+        if duplicate.embedding is None and embedding is not None:
+            if duplicate.content == normalized_content:
+                duplicate.embedding = embedding
+        _record_memory_embedding_job(session, duplicate)
+        logger.info("duplicate memory observation recorded for %s", duplicate.id)
+        if commit:
+            session.commit()
+        return duplicate
 
     memory = Memory(
         user_id=user_id,
-        content=content.strip(),
+        content=normalized_content,
         memory_type=memory_type,
         state="active" if confidence >= settings.memory_min_confidence else "candidate",
         importance_score=importance,
@@ -118,13 +184,14 @@ def create_memory(
     )
     session.add(memory)
     session.flush()
-    session.add(
+    memory.versions.append(
         MemoryVersion(
-            memory_id=memory.id,
             version=1,
             content=memory.content,
             change_reason="created",
             changed_by="system",
+            source_message_id=source_message_id,
+            source_conversation_id=source_conversation_id,
             created_at=datetime.now(UTC),
         )
     )
@@ -135,24 +202,85 @@ def create_memory(
 
 
 def find_duplicate(
-    session: Session, *, user_id: uuid.UUID, embedding: list[float]
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    content: str | None = None,
+    memory_type: str = "personal_fact",
+    embedding: list[float] | None = None,
 ) -> Memory | None:
-    """Return an existing memory within the dedup threshold, if any."""
-    distance = Memory.embedding.cosine_distance(embedding)
-    row = session.execute(
-        select(Memory, distance.label("distance"))
-        .where(Memory.user_id == user_id, Memory.state.in_(("active", "candidate")))
-        .where(Memory.embedding.is_not(None))
-        .order_by(distance)
-        .limit(1)
-    ).first()
-    if row is None:
+    """Find a same-type duplicate using vectors and a deterministic lexical fallback.
+
+    The lexical query is always run, including when embeddings are not supplied
+    or older memories have not been embedded yet. Candidate rows are user-scoped
+    and locked before a provenance observation is appended.
+    """
+    normalized_content = (content or "").strip()
+    if not normalized_content:
         return None
-    memory, distance_value = row
-    similarity = 1.0 - float(distance_value)
-    if similarity >= settings.memory_dedup_threshold:
-        return memory
-    return None
+
+    base = select(Memory).where(
+        Memory.user_id == user_id,
+        Memory.memory_type == memory_type,
+        Memory.state.in_(("active", "candidate")),
+        Memory.deleted_at.is_(None),
+    )
+    candidates: dict[uuid.UUID, tuple[Memory, float | None]] = {}
+
+    if embedding is not None:
+        distance = Memory.embedding.cosine_distance(embedding)
+        rows = session.execute(
+            base.where(Memory.embedding.is_not(None))
+            .add_columns(distance.label("distance"))
+            .order_by(distance)
+            .limit(30)
+            .with_for_update()
+        ).all()
+        for row in rows:
+            candidates[row[0].id] = (
+                row[0],
+                max(0.0, 1.0 - float(row[1])),
+            )
+
+    ts_query = func.plainto_tsquery("english", normalized_content)
+    lexical_statement = (
+        base.where(
+            or_(
+                func.to_tsvector("english", Memory.content).op("@@")(ts_query),
+                Memory.content.ilike(f"%{normalized_content[:60]}%"),
+            )
+        )
+        .order_by(Memory.created_at.desc())
+        .limit(100)
+        .with_for_update()
+    )
+    for memory in session.scalars(lexical_statement).all():
+        candidates.setdefault(memory.id, (memory, None))
+
+    matches: list[tuple[tuple[float, float, float], Memory]] = []
+    for memory, semantic_similarity in candidates.values():
+        if not is_duplicate_content(
+            memory.content,
+            normalized_content,
+            threshold=settings.memory_dedup_threshold,
+            semantic_similarity=semantic_similarity,
+        ):
+            continue
+        lexical_similarity = jaccard(memory.content, normalized_content)
+        matches.append(
+            (
+                (
+                    max(lexical_similarity, semantic_similarity or 0.0),
+                    memory.confidence_score,
+                    memory.importance_score,
+                ),
+                memory,
+            )
+        )
+
+    if not matches:
+        return None
+    return max(matches, key=lambda item: item[0])[1]
 
 
 def retrieve(
@@ -206,12 +334,16 @@ def retrieve(
         else:
             candidate.similarity = max(candidate.similarity, 0.45)
 
-    ranked = rank_memories(
+    ranked_candidates = rank_memories(
         list(merged.values()),
-        limit=limit,
+        limit=max(limit, len(merged)),
         min_confidence=settings.memory_min_confidence,
         min_importance=settings.memory_min_importance,
     )
+    ranked = deduplicate(
+        ranked_candidates,
+        threshold=settings.memory_dedup_threshold,
+    )[:limit]
     if record_access and ranked:
         _log_access(session, user_id=user_id, candidates=ranked, message_id=message_id)
     return ranked
@@ -253,9 +385,8 @@ def _apply_update(session: Session, memory: Memory, *, content: str, reason: str
         return False
 
     next_version = 1 + max((version.version for version in memory.versions), default=0)
-    session.add(
+    memory.versions.append(
         MemoryVersion(
-            memory_id=memory.id,
             version=next_version,
             content=normalized_content,
             change_reason=reason,
