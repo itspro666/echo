@@ -100,6 +100,10 @@ The project database has not been created and there is no existing production da
 
 Initial status: all six goals are open. Update this section only after completing the workflow in Section 3. Track individual tasks in the relevant goal section or in a linked issue/PR; do not mark an entire goal complete while any acceptance criterion remains unmet.
 
+### Goal 1 — completed subtasks
+
+- [x] Require owner-scoped memory embedding jobs and reject mismatched owners — [PR #4](https://github.com/itspro666/echo/pull/4), merged as `c67816262d32eaf9b1f3a0bf255bf148d761cd5c`.
+
 - [ ] Goal 1 — Persistent, trustworthy long-term memory
 - [ ] Goal 2 — Accurate hybrid semantic memory search
 - [ ] Goal 3 — Personal knowledge graph
