@@ -149,7 +149,11 @@ def _safe_embedding(text: str) -> list[float] | None:
     provider = get_embedding_provider()
     import asyncio
 
-    return asyncio.get_event_loop().run_until_complete(provider.generate_embedding(text))
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(provider.generate_embedding(text))
+    raise RuntimeError("synchronous embedding helper cannot run inside an active event loop")
 
 
 def complete_turn(
