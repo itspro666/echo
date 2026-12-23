@@ -731,7 +731,11 @@ def list_memories(
     limit: int = 50,
     offset: int = 0,
 ) -> list[Memory]:
-    query = select(Memory).where(Memory.user_id == user_id, Memory.deleted_at.is_(None))
+    query = select(Memory).where(Memory.user_id == user_id)
+    if state != "deleted":
+        # Deleted rows stay out of ordinary listings, including an unfiltered one.
+        # They become visible only when deleted state is asked for explicitly.
+        query = query.where(Memory.deleted_at.is_(None))
     if memory_type:
         query = query.where(Memory.memory_type == memory_type)
     if state:

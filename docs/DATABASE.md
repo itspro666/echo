@@ -75,6 +75,22 @@ but remain visible in the Memory Center for user review.
 The workflow does not infer contradictions or merge paraphrases automatically.
 The user selects the pair and confirms the resolution.
 
+## Soft deletion
+
+Deleting a memory sets `state = 'deleted'` and `deleted_at` in one step; the row,
+its content, its source references and its `memory_versions` history all remain.
+Deletion is auditable, not destructive.
+
+`GET /api/v1/memories` keeps deleted rows out of every ordinary listing,
+including one with no `state` filter. They are returned only when the owner asks
+for them explicitly with `state=deleted`, which lists that user's deleted
+memories and nothing else.
+
+Being listed does not restore anything. A deleted memory stays deleted: it is
+excluded from retrieval, from duplicate targets, from conflict flagging and
+resolution, and from the edit and confirm paths, all of which require an active
+record. There is no undelete endpoint, and no retention job removes the rows.
+
 ## Embedding dimension
 
 `memories.embedding` is `Vector(settings.embedding_dimensions)`. The provider
