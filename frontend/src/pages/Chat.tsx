@@ -2,8 +2,52 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 
-import { api, streamChat } from "../lib/api";
+import { ApiError, api, streamChat } from "../lib/api";
 import type { Conversation, Message } from "../lib/types";
+
+const GENERIC_CHAT_ERROR = "ECHO could not respond. Please try again.";
+
+/**
+ * What the user is told when a turn fails.
+ *
+ * The server sends the exception text of whatever went wrong — a provider error,
+ * a database error, an upstream URL — so the raw message is never shown. Only
+ * the HTTP status the client already trusts is used to pick a sentence.
+ */
+function chatErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return "Your session has expired. Please sign in again.";
+    if (error.status === 429) return "ECHO is getting a lot of requests. Please try again in a moment.";
+    return GENERIC_CHAT_ERROR;
+  }
+  if (error instanceof TypeError) {
+    return "Could not reach ECHO. Check your connection and try again.";
+  }
+  return GENERIC_CHAT_ERROR;
+}
+
+const SECRET_PATTERNS: [RegExp, string][] = [
+  [/\bsk-[A-Za-z0-9_-]{8,}/g, "[redacted key]"],
+  [/\bBearer\s+[A-Za-z0-9._-]+/gi, "Bearer [redacted]"],
+  [/\beyJ[A-Za-z0-9._-]{10,}/g, "[redacted token]"],
+];
+
+function redact(text: string): string {
+  return SECRET_PATTERNS.reduce(
+    (current, [pattern, replacement]) => current.replace(pattern, replacement),
+    text,
+  );
+}
+
+/** Diagnostics stay in the developer console, with credentials masked. */
+function logChatFailure(error: unknown): void {
+  console.error("[chat] turn failed", {
+    name: error instanceof Error ? error.name : typeof error,
+    status: error instanceof ApiError ? error.status : undefined,
+    code: error instanceof ApiError ? error.code : undefined,
+    detail: redact(error instanceof Error ? error.message : String(error)),
+  });
+}
 
 interface Bubble {
   id: string;
@@ -46,8 +90,10 @@ export default function Chat() {
           })),
         );
       })
-      .catch((err: Error) => {
-        if (!cancelled) setError(err.message);
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        logChatFailure(err);
+        setError(chatErrorMessage(err));
       });
     return () => {
       cancelled = true;
@@ -100,7 +146,8 @@ export default function Chat() {
       setAnnouncement("Response ready.");
       await queryClient.invalidateQueries({ queryKey: ["conversations"] });
     } catch (err) {
-      setError((err as Error).message);
+      logChatFailure(err);
+      setError(chatErrorMessage(err));
       setBubbles((current) => current.filter((bubble) => !bubble.streaming));
       setAnnouncement("ECHO could not respond. Please try again.");
     } finally {
