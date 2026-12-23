@@ -119,6 +119,13 @@ def test_duplicate_rule_preserves_numeric_values_and_short_terms():
     assert not is_duplicate_content("I work with AI systems", "I work with ML systems")
 
 
+def test_duplicate_rule_preserves_word_order():
+    assert not is_duplicate_content(
+        "I visited Delhi before Bengaluru",
+        "I visited Bengaluru before Delhi",
+    )
+
+
 def test_nearby_but_changed_tokens_are_not_automatically_merged():
     assert not is_duplicate_content(
         "I prefer practical coding examples",
