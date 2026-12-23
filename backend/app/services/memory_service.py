@@ -9,7 +9,7 @@ without a user filter.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -36,7 +36,7 @@ def _record_memory_embedding_job(session: Session, memory: Memory) -> bool:
     ):
         return False
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     statement = (
         pg_insert(BackgroundJob)
         .values(
@@ -123,7 +123,7 @@ def create_memory(
             content=memory.content,
             change_reason="created",
             changed_by="system",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
     )
     _record_memory_embedding_job(session, memory)
@@ -222,7 +222,7 @@ def _log_access(
     message_id: uuid.UUID | None,
 ) -> None:
     """Record why each memory surfaced, and when it was last used."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for candidate in candidates:
         memory_id = uuid.UUID(candidate.id)
         session.add(
@@ -257,7 +257,7 @@ def _apply_update(session: Session, memory: Memory, *, content: str, reason: str
             content=normalized_content,
             change_reason=reason,
             changed_by="system",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
     )
     memory.content = normalized_content
@@ -304,7 +304,7 @@ def delete_memory(session: Session, *, user_id: uuid.UUID, memory_id: uuid.UUID)
     """Soft delete, so the deletion itself is auditable."""
     memory = get_memory(session, user_id=user_id, memory_id=memory_id)
     memory.state = "deleted"
-    memory.deleted_at = datetime.now(timezone.utc)
+    memory.deleted_at = datetime.now(UTC)
     session.commit()
 
 
