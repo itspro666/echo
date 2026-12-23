@@ -487,6 +487,15 @@ def _append_memory_review_event(
     )
 
 
+def _has_conflict_link(memory: Memory, related_memory_id: uuid.UUID) -> bool:
+    """Return whether this memory has an audit event linking the disputed pair."""
+    return any(
+        version.change_reason == "conflict_flagged"
+        and version.related_memory_id == related_memory_id
+        for version in memory.versions
+    )
+
+
 def flag_memory_conflict(
     session: Session,
     *,
@@ -503,9 +512,17 @@ def flag_memory_conflict(
     )
     if (
         memory.verification_status == "disputed"
-        and related.verification_status == "disputed"
+        or related.verification_status == "disputed"
     ):
-        return memory, related
+        same_open_pair = (
+            memory.verification_status == "disputed"
+            and related.verification_status == "disputed"
+            and _has_conflict_link(memory, related.id)
+            and _has_conflict_link(related, memory.id)
+        )
+        if same_open_pair:
+            return memory, related
+        raise ConflictError("a disputed memory must be resolved before joining another conflict")
 
     for record, other in ((memory, related), (related, memory)):
         if record.verification_status != "disputed":
@@ -546,8 +563,10 @@ def resolve_memory_conflict(
     if (
         memory.verification_status != "disputed"
         or related.verification_status != "disputed"
+        or not _has_conflict_link(memory, related.id)
+        or not _has_conflict_link(related, memory.id)
     ):
-        raise ConflictError("both memories must be disputed before resolution")
+        raise ConflictError("these memories are not a linked unresolved conflict pair")
 
     memory.verification_status = "user_confirmed"
     memory.confidence_score = 1.0
