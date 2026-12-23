@@ -403,3 +403,112 @@ describe("Memory Center search announcements", () => {
     }
   });
 });
+
+describe("Memory Center search error state", () => {
+  const VISIBLE_ERROR = "Unable to load memories. Please try again.";
+
+  function searchInput(): HTMLElement {
+    return screen.getByRole("textbox", { name: "Search memories" });
+  }
+
+  it("shows a visible error instead of claiming there are no matches", async () => {
+    post.mockRejectedValue(new Error("500 internal: database exploded"));
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(searchInput(), { target: { value: "broken" } });
+
+    await waitFor(() => expect(screen.getByText(VISIBLE_ERROR)).toBeTruthy());
+    expect(screen.queryByText("No memories found.")).toBeNull();
+    // Announced and shown agree.
+    expect(liveRegion().textContent).toBe("Unable to load memories.");
+  });
+
+  it("does not leak the underlying exception to the user", async () => {
+    post.mockRejectedValue(new Error("500 internal: database exploded"));
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(searchInput(), { target: { value: "broken" } });
+    await waitFor(() => expect(screen.getByText(VISIBLE_ERROR)).toBeTruthy());
+
+    expect(screen.queryByText(/database exploded/i)).toBeNull();
+    expect(screen.queryByText(/500 internal/i)).toBeNull();
+  });
+
+  it("keeps the input usable and focused so the search can be retried", async () => {
+    post.mockRejectedValue(new Error("nope"));
+    renderPage();
+    await screen.findByText("I live in Delhi");
+    const input = searchInput();
+
+    input.focus();
+    fireEvent.change(input, { target: { value: "broken" } });
+    await waitFor(() => expect(screen.getByText(VISIBLE_ERROR)).toBeTruthy());
+
+    expect(document.activeElement).toBe(input);
+    expect(input).toHaveProperty("value", "broken");
+    expect(input).toHaveProperty("disabled", false);
+  });
+
+  it("hides the previous results while the search is in an error state", async () => {
+    post.mockResolvedValueOnce([searchResult("r1", "Previously found")]);
+    renderPage();
+    await screen.findByText("I live in Delhi");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "first" } });
+    await waitFor(() => expect(screen.getByText("Previously found")).toBeTruthy());
+
+    post.mockRejectedValueOnce(new Error("nope"));
+    fireEvent.change(input, { target: { value: "second" } });
+
+    await waitFor(() => expect(screen.getByText(VISIBLE_ERROR)).toBeTruthy());
+    expect(screen.queryByText("Previously found")).toBeNull();
+  });
+
+  it("recovers when a later search succeeds", async () => {
+    post.mockRejectedValueOnce(new Error("nope"));
+    renderPage();
+    await screen.findByText("I live in Delhi");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "broken" } });
+    await waitFor(() => expect(screen.getByText(VISIBLE_ERROR)).toBeTruthy());
+
+    post.mockResolvedValueOnce([searchResult("r1", "Recovered result")]);
+    fireEvent.change(input, { target: { value: "works" } });
+
+    await waitFor(() => expect(screen.getByText("Recovered result")).toBeTruthy());
+    expect(screen.queryByText(VISIBLE_ERROR)).toBeNull();
+    expect(liveRegion().textContent).toBe("1 memory found.");
+  });
+
+  it("keeps a successful empty search distinct from a failure", async () => {
+    post.mockResolvedValue([]);
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(searchInput(), { target: { value: "nothing" } });
+
+    await waitFor(() => expect(liveRegion().textContent).toBe("No memories found."));
+    expect(screen.queryByText(VISIBLE_ERROR)).toBeNull();
+    const shown = screen.getAllByText("No memories found.");
+    expect(shown.some((node) => !liveRegion().contains(node))).toBe(true);
+  });
+
+  it("clears the error when the query is emptied", async () => {
+    post.mockRejectedValue(new Error("nope"));
+    renderPage();
+    await screen.findByText("I live in Delhi");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "broken" } });
+    await waitFor(() => expect(screen.getByText(VISIBLE_ERROR)).toBeTruthy());
+
+    fireEvent.change(input, { target: { value: "" } });
+
+    expect(screen.queryByText(VISIBLE_ERROR)).toBeNull();
+    expect(liveRegion().textContent).toBe("");
+  });
+});

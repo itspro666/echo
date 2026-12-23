@@ -134,6 +134,10 @@ export default function MemoryCenter() {
     [activeMemories, selectedIds],
   );
   const visible = query.trim() ? search.data ?? [] : activeMemories;
+  // A failed search is not an empty result, so it gets its own message instead
+  // of the empty state. React Query clears a mutation's data when a new one
+  // starts, so no stale list survives beside the error.
+  const searchFailed = Boolean(query.trim()) && search.isError;
   const pairReady = selected.length === 2 && selected[0].memory_type === selected[1].memory_type;
 
   const toggleSelected = (id: string) => {
@@ -207,7 +211,10 @@ export default function MemoryCenter() {
         </div>
         {isLoading && <p className="text-sm text-ink-500">Loading memories...</p>}
         {isError && <p className="text-sm text-red-600">Memories could not be loaded. Refresh and try again.</p>}
-        {!isLoading && !isError && visible.length === 0 && (
+        {searchFailed && (
+          <p className="text-sm text-red-600">Unable to load memories. Please try again.</p>
+        )}
+        {!isLoading && !isError && !searchFailed && visible.length === 0 && (
           <div className="card text-sm text-ink-500">No memories found.</div>
         )}
         <div className="space-y-3">
