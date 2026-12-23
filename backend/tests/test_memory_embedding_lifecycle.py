@@ -213,7 +213,6 @@ def test_embedding_enqueue_failure_does_not_break_committed_memory(monkeypatch):
     enqueue.assert_called_once()
 
 
-
 def test_safe_embedding_uses_a_fresh_event_loop(monkeypatch):
     from app.services import chat_service
 
