@@ -100,6 +100,10 @@ The project database has not been created and there is no existing production da
 
 Initial status: all six goals are open. Update this section only after completing the workflow in Section 3. Track individual tasks in the relevant goal section or in a linked issue/PR; do not mark an entire goal complete while any acceptance criterion remains unmet.
 
+### Cross-cutting — completed subtasks
+
+- [x] Restore both CI gates: backend Ruff/Black findings fixed without weakening security, the missing `frontend/package-lock.json` generated from the real manifest, the frontend test suite wired into CI, and six stale tests aligned with the shipped behaviour after they were found failing for the first time — [PR #17](https://github.com/itspro666/echo/pull/17), merged as `21f5fb2a0d883861417d96039298a84558d7dae6`.
+
 ### Goal 1 — completed subtasks
 
 - [x] Require owner-scoped memory embedding jobs and reject mismatched owners — [PR #4](https://github.com/itspro666/echo/pull/4), merged as `c67816262d32eaf9b1f3a0bf255bf148d761cd5c`.
@@ -108,6 +112,7 @@ Initial status: all six goals are open. Update this section only after completin
 - [x] Replace raw-message capture with schema-validated provider extraction, source-message provenance, consent checks, and durable retries — [PR #10](https://github.com/itspro666/echo/pull/10), merged as `9077f3c4aa56bcfe6ebd8a3530f4ec00b01a899e`.
 - [x] Apply provenance-safe ordered-token duplicate handling at creation and retrieval, including the no-embedding path, while retaining source-linked duplicate observations and preserving changed or conflicting facts — [PR #12](https://github.com/itspro666/echo/pull/12), merged as `eadf78825f86a407658bc1691a67c2dd43ac09cc`.
 - [x] Add user-reviewed memory conflict flagging, keep-both confirmation, explicit supersession links, and source-preserving version history — [PR #14](https://github.com/itspro666/echo/pull/14), merged as `cf2f9790fa995e22f3fef1c1ed22300f22840a4e`.
+- [x] Add Memory Center controls to select two same-type memories, flag a conflict, inspect source/version history, and resolve with explicit keep-both or supersession; disputed memories are listed by verification status, since `disputed` is not a lifecycle state — [PR #16](https://github.com/itspro666/echo/pull/16), merged as `b2587608793c06f455a4176237b73948ed511d9b`.
 
 - [ ] Goal 1 — Persistent, trustworthy long-term memory
 - [ ] Goal 2 — Accurate hybrid semantic memory search
