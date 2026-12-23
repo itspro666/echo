@@ -27,6 +27,9 @@ class RecordingSession:
             if isinstance(row, Memory) and row.id is None:
                 row.id = uuid.uuid4()
 
+    def scalars(self, statement):
+        return SimpleNamespace(all=lambda: [])
+
     def execute(self, statement):
         self.events.append("outbox_insert")
         return SimpleNamespace(rowcount=1)

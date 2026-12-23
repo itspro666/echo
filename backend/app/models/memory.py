@@ -70,7 +70,9 @@ class Memory(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         Vector(settings.embedding_dimensions), nullable=True
     )
     tags: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
-    last_accessed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_accessed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     access_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -89,17 +91,26 @@ class Memory(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 
 class MemoryVersion(Base, UUIDPrimaryKeyMixin):
-    """History of edits, so a memory is never silently rewritten."""
+    """A content revision or duplicate observation with its own source provenance."""
 
     __tablename__ = "memory_versions"
 
     memory_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("memories.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID(as_uuid=True),
+        ForeignKey("memories.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     change_reason: Mapped[str] = mapped_column(String(120), nullable=False, default="update")
     changed_by: Mapped[str] = mapped_column(String(24), nullable=False, default="system")
+    source_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL"), nullable=True
+    )
+    source_conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     memory: Mapped["Memory"] = relationship(back_populates="versions")
@@ -122,7 +133,7 @@ class MemoryEntity(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 
 class MemoryRelationship(Base, UUIDPrimaryKeyMixin):
-    """A typed edge between two entities, scoped to one user."""
+    """A typed edge between two entities."""
 
     __tablename__ = "memory_relationships"
 
@@ -166,7 +177,10 @@ class MemoryAccessLog(Base, UUIDPrimaryKeyMixin):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     memory_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("memories.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID(as_uuid=True),
+        ForeignKey("memories.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     message_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL"), nullable=True

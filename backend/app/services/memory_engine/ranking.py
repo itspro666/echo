@@ -1,7 +1,7 @@
 """Ranking and filtering of retrieved memories."""
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.services.memory_engine.scoring import retrieval_score
 
@@ -32,7 +32,7 @@ def rank_memories(
     now: datetime | None = None,
 ) -> list[MemoryCandidate]:
     """Filter to usable memories, score them, and return the best `limit`."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     usable = [
         candidate
         for candidate in candidates
@@ -52,23 +52,48 @@ def rank_memories(
     return usable[:limit]
 
 
-def deduplicate(candidates: list[MemoryCandidate], *, threshold: float = 0.92) -> list[MemoryCandidate]:
-    """Drop near-identical memories, keeping the highest scoring one.
+def deduplicate(candidates: list[MemoryCandidate]) -> list[MemoryCandidate]:
+    """Suppress exact token-equivalent candidates without erasing stored records.
 
-    Similarity here is a token Jaccard estimate, used when an embedding is not
-    available; the embedding path is handled in the service layer.
+    Only candidates of the same memory type can collapse. Matching is
+    intentionally conservative: differing content-bearing tokens are retained
+    as separate history until a reviewed consolidation policy exists.
     """
     kept: list[MemoryCandidate] = []
     for candidate in sorted(candidates, key=lambda item: item.score, reverse=True):
-        if all(jaccard(candidate.content, other.content) < threshold for other in kept):
+        duplicate = any(
+            candidate.memory_type == other.memory_type
+            and is_duplicate_content(candidate.content, other.content)
+            for other in kept
+        )
+        if not duplicate:
             kept.append(candidate)
     return kept
 
 
+def is_duplicate_content(left: str, right: str) -> bool:
+    """Match only the same ordered words, ignoring case and punctuation."""
+    left_normalized = normalize_memory_text(left)
+    return bool(left_normalized) and left_normalized == normalize_memory_text(right)
+
+
+def normalize_memory_text(content: str) -> str:
+    """Return a stable ordered-token representation for duplicate comparison."""
+    return " ".join(_tokens(content))
+
+
+def _tokens(content: str) -> list[str]:
+    normalized = content.lower().replace("’", "'")
+    cleaned = "".join(
+        character if character.isalnum() or character == "'" else " "
+        for character in normalized
+    )
+    return cleaned.split()
+
 def jaccard(left: str, right: str) -> float:
     """Token overlap between two strings, in [0, 1]."""
-    a = {token for token in left.lower().split() if len(token) > 2}
-    b = {token for token in right.lower().split() if len(token) > 2}
+    a = set(_tokens(left))
+    b = set(_tokens(right))
     if not a or not b:
         return 0.0
     return len(a & b) / len(a | b)

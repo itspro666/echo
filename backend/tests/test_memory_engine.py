@@ -1,24 +1,30 @@
 """Scoring, ranking, deduplication and extraction rules."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.services.memory_engine.extraction import classify, confidence_for_verification
-from app.services.memory_engine.ranking import MemoryCandidate, deduplicate, jaccard, rank_memories
+from app.services.memory_engine.ranking import (
+    MemoryCandidate,
+    deduplicate,
+    is_duplicate_content,
+    jaccard,
+    rank_memories,
+)
 from app.services.memory_engine.scoring import cosine_similarity, recency_score, retrieval_score
 
-NOW = datetime(2026, 12, 22, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 22, tzinfo=UTC)
 
 
 def candidate(**overrides) -> MemoryCandidate:
-    defaults = dict(
-        id="1",
-        content="I am learning Python to become a backend developer",
-        memory_type="goal",
-        created_at=NOW - timedelta(days=10),
-        importance=0.8,
-        confidence=0.9,
-        similarity=0.7,
-    )
+    defaults = {
+        "id": "1",
+        "content": "I am learning Python to become a backend developer",
+        "memory_type": "goal",
+        "created_at": NOW - timedelta(days=10),
+        "importance": 0.8,
+        "confidence": 0.9,
+        "similarity": 0.7,
+    }
     defaults.update(overrides)
     return MemoryCandidate(**defaults)
 
@@ -75,8 +81,60 @@ def test_jaccard_and_dedup():
     first = candidate(id="a", content="I am learning Python for backend work")
     second = candidate(id="b", content="I am learning Python for backend work")
     third = candidate(id="c", content="My favourite food is biryani")
-    kept = deduplicate([first, second, third], threshold=0.9)
+    kept = deduplicate([first, second, third])
     assert len(kept) == 2
+
+
+def test_dedup_only_collapses_same_memory_type():
+    first = candidate(id="a", memory_type="goal")
+    second = candidate(id="b", memory_type="knowledge")
+    assert len(deduplicate([first, second])) == 2
+
+
+def test_dedup_preserves_negated_or_conflicting_history():
+    positive = candidate(id="positive", content="I like learning Python")
+    negative = candidate(id="negative", content="I do not like learning Python")
+    assert len(deduplicate([positive, negative])) == 2
+    assert not is_duplicate_content(
+        "I like learning Python",
+        "I do not like learning Python",
+    )
+
+
+def test_dedup_preserves_changed_values():
+    delhi = candidate(id="delhi", content="I currently live in Delhi")
+    bengaluru = candidate(id="bengaluru", content="I currently live in Bengaluru")
+    assert len(deduplicate([delhi, bengaluru])) == 2
+
+
+def test_duplicate_rule_normalizes_case_and_punctuation():
+    assert is_duplicate_content(
+        "I prefer practical coding examples!",
+        "i prefer practical coding examples",
+    )
+
+
+def test_duplicate_rule_preserves_numeric_values_and_short_terms():
+    assert not is_duplicate_content("I am 18 years old", "I am 22 years old")
+    assert not is_duplicate_content("I work with AI systems", "I work with ML systems")
+
+
+def test_duplicate_rule_preserves_word_order():
+    assert not is_duplicate_content(
+        "I visited Delhi before Bengaluru",
+        "I visited Bengaluru before Delhi",
+    )
+
+
+def test_duplicate_rule_preserves_prepositions():
+    assert not is_duplicate_content("I work in Delhi", "I work on Delhi")
+
+
+def test_nearby_but_changed_tokens_are_not_automatically_merged():
+    assert not is_duplicate_content(
+        "I prefer practical coding examples",
+        "I prefer hands-on coding examples",
+    )
 
 
 def test_extraction_ignores_small_talk():
