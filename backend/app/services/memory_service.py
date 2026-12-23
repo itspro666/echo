@@ -404,6 +404,13 @@ def update_memory(
     memory = get_memory(session, user_id=user_id, memory_id=memory_id)
     if memory.state not in ("active", "candidate", "archived"):
         raise ConflictError("superseded or deleted memories cannot be edited")
+    requested_state = changes.get("state")
+    if requested_state is not None and requested_state not in (
+        "active",
+        "candidate",
+        "archived",
+    ):
+        raise ConflictError("use the reviewed conflict workflow for superseded states")
     if memory.verification_status == "disputed":
         raise ConflictError("resolve the memory conflict before editing this record")
     content_changed = False
@@ -627,6 +634,24 @@ def get_memory(session: Session, *, user_id: uuid.UUID, memory_id: uuid.UUID) ->
     if memory is None:
         raise NotFoundError("memory not found")
     return memory
+
+
+def list_memory_versions(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    memory_id: uuid.UUID,
+) -> list[MemoryVersion]:
+    """Return an owner's immutable memory history in version order."""
+    get_memory(session, user_id=user_id, memory_id=memory_id)
+    return list(
+        session.scalars(
+            select(MemoryVersion)
+            .join(Memory, Memory.id == MemoryVersion.memory_id)
+            .where(Memory.user_id == user_id, Memory.id == memory_id)
+            .order_by(MemoryVersion.version.asc())
+        ).all()
+    )
 
 
 def save_embedding_if_content_unchanged(
