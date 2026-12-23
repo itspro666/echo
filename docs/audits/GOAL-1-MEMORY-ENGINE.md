@@ -32,7 +32,7 @@ The original placeholder returned `awaiting_provider` or `queued` without extrac
 
 The result is independently validated before persistence: exact response fields, supported memory type, bounded importance/confidence, tag limits, at most five records, and a case-sensitive evidence substring that must appear in the original user message. The extraction prompt treats the source as untrusted data and rejects instruction-following and unsupported inference. The worker re-checks the authenticated owner, conversation, source message, and memory consent both before and after the provider call. Source-message and consent rows are locked during the final write. Extracted memories retain `source_message_id` and `source_conversation_id`; the memory rows, version rows, embedding outbox jobs, and extraction-job completion are committed together.
 
-**Remaining limitations:** The deterministic classifier remains a narrow eligibility gate, so messages outside its first-person patterns can still be missed. Extraction precision has not yet been measured against a labelled dataset. Cross-message semantic deduplication and contradiction-aware updates are also still open; this PR only deduplicates repeated candidates from the same source message.
+**Remaining limitations:** The deterministic classifier remains a narrow eligibility gate, so messages outside its first-person patterns can still be missed. Extraction precision has not yet been measured against a labelled dataset. PR #12 adds exact ordered-token deduplication across messages; semantic paraphrase consolidation, temporal supersession, and contradiction-aware updates remain open.
 
 **Verification:** Added structured-output validation, provider request, prompt-safety, provenance, tenant-isolation, consent, source-edit, dispatch, and atomic-write tests. The latest CI run failed in repository-wide Ruff (99 findings) and the frontend `setup-node` step could not resolve `frontend/package-lock.json`; the filtered Ruff output contained no findings in the files changed by PR #10. Migration and pytest steps were skipped, and tests were not run locally. No automated test or migration pass is claimed.
 ### P1 — Consolidation task does not consolidate memories
@@ -79,7 +79,7 @@ The model documents that allowed memory types are validated in the service layer
 
 **Evidence:** `backend/tests/test_memory_engine.py`; `backend/tests/test_security.py`.
 
-The memory-engine tests cover scoring, pure ranking, dedup helper behavior, and regex classification. They do not exercise database-backed create/update/version/delete flows, worker ownership, stale embedding invalidation, retrieval deduplication, or cross-user memory access. The security test file focuses on password and token behavior.
+The suite now includes focused creation/retrieval deduplication, provenance-observation, extraction-worker, and embedding-outbox regression tests. However, it still lacks a comprehensive database-backed lifecycle suite covering create/update/version/delete transactions and negative cross-user cases; the security test file continues to focus mainly on password and token behavior.
 
 **Impact:** The most important memory lifecycle and tenant isolation guarantees are not currently protected by regression tests.
 
