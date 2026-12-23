@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, fetchVersionHistories } from "../lib/api";
@@ -12,6 +12,12 @@ const TYPES = [
   "knowledge", "decision", "relationship", "learning_progress", "confirmed_pattern",
 ];
 
+/** Search results as a screen reader should hear them. */
+function describeResults(count: number): string {
+  if (count === 0) return "No memories found.";
+  return `${count} ${count === 1 ? "memory" : "memories"} found.`;
+}
+
 interface ConflictResult {
   memory: Memory;
   related_memory: Memory;
@@ -21,6 +27,8 @@ export default function MemoryCenter() {
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+  const searchSeq = useRef(0);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [historyId, setHistoryId] = useState<string | null>(null);
   const [timelineId, setTimelineId] = useState<string | null>(null);
@@ -83,6 +91,17 @@ export default function MemoryCenter() {
   });
   const search = useMutation({
     mutationFn: (text: string) => api.post<Memory[]>("/memories/search", { query: text, limit: 10 }),
+    // Each search supersedes the last: only the newest settled request may speak,
+    // so a slow response cannot announce results for a query the user has left.
+    onMutate: () => ({ seq: ++searchSeq.current }),
+    onSuccess: (results, _text, context) => {
+      if (context?.seq !== searchSeq.current) return;
+      setAnnouncement(describeResults(results.length));
+    },
+    onError: (_error, _text, context) => {
+      if (context?.seq !== searchSeq.current) return;
+      setAnnouncement("Unable to load memories.");
+    },
   });
   const dispute = useMutation({
     mutationFn: ([memoryId, relatedId]: [string, string]) =>
@@ -151,6 +170,7 @@ export default function MemoryCenter() {
               const value = event.target.value;
               setQuery(value);
               if (value.trim().length >= 2) search.mutate(value.trim());
+              else setAnnouncement("");
             }}
           />
         </div>
@@ -182,6 +202,9 @@ export default function MemoryCenter() {
             {selectedIds.length} of 2 selected{selected.length === 2 && !pairReady ? " — choose memories with the same type" : ""}
           </p>
         )}
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {announcement}
+        </div>
         {isLoading && <p className="text-sm text-ink-500">Loading memories...</p>}
         {isError && <p className="text-sm text-red-600">Memories could not be loaded. Refresh and try again.</p>}
         {!isLoading && !isError && visible.length === 0 && (

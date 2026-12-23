@@ -231,3 +231,175 @@ describe("Memory Center filters", () => {
     );
   });
 });
+
+// --------------------------------------------------------------------------- #
+// Screen-reader announcements for search results
+// --------------------------------------------------------------------------- #
+
+function liveRegion(): HTMLElement {
+  // The search region is the only one that declares its own aria-live; the
+  // notice card and the selection count rely on role="status" alone.
+  const region = document.querySelector<HTMLElement>('[role="status"][aria-live="polite"]');
+  if (!region) throw new Error("search live region is missing");
+  return region;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
+function searchResult(id: string, content: string): Memory {
+  return memory({ id, content, verification_status: "ai_extracted", confidence_score: 0.9 });
+}
+
+describe("Memory Center search announcements", () => {
+  it("exposes a polite, atomic live region that starts empty", async () => {
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    const region = liveRegion();
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.getAttribute("aria-live")).toBe("polite");
+    expect(region.getAttribute("aria-atomic")).toBe("true");
+    // Visually hidden but still in the accessibility tree.
+    expect(region.className).toContain("sr-only");
+    expect(region.textContent).toBe("");
+  });
+
+  it("announces how many memories a search found", async () => {
+    post.mockResolvedValue([searchResult("r1", "Result one"), searchResult("r2", "Result two")]);
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Search memories" }), {
+      target: { value: "result" },
+    });
+
+    await waitFor(() => expect(liveRegion().textContent).toBe("2 memories found."));
+  });
+
+  it("uses the singular for one result", async () => {
+    post.mockResolvedValue([searchResult("r1", "Only result")]);
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Search memories" }), {
+      target: { value: "only" },
+    });
+
+    await waitFor(() => expect(liveRegion().textContent).toBe("1 memory found."));
+  });
+
+  it("announces an empty result set and keeps the empty-state UI", async () => {
+    post.mockResolvedValue([]);
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Search memories" }), {
+      target: { value: "nothing" },
+    });
+
+    await waitFor(() => expect(liveRegion().textContent).toBe("No memories found."));
+    // Announced, and the visible empty state is still rendered outside the region.
+    const shown = screen.getAllByText("No memories found.");
+    expect(shown.some((node) => !liveRegion().contains(node))).toBe(true);
+  });
+
+  it("announces a failed search instead of claiming there are no matches", async () => {
+    post.mockRejectedValue(new Error("search failed"));
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Search memories" }), {
+      target: { value: "broken" },
+    });
+
+    await waitFor(() => expect(liveRegion().textContent).toBe("Unable to load memories."));
+  });
+
+  it("does not announce while a search is still running", async () => {
+    const pending = deferred<Memory[]>();
+    post.mockReturnValue(pending.promise);
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Search memories" }), {
+      target: { value: "slow" },
+    });
+
+    expect(liveRegion().textContent).toBe("");
+  });
+
+  it("never announces a slow response that a newer search superseded", async () => {
+    const slow = deferred<Memory[]>();
+    const fast = deferred<Memory[]>();
+    post.mockImplementation((_path: string, body?: unknown) => {
+      const query = (body as { query?: string } | undefined)?.query;
+      return query === "be" ? slow.promise : fast.promise;
+    });
+    renderPage();
+    await screen.findByText("I live in Delhi");
+    const input = screen.getByRole("textbox", { name: "Search memories" });
+
+    fireEvent.change(input, { target: { value: "be" } });
+    fireEvent.change(input, { target: { value: "beng" } });
+
+    fast.resolve([searchResult("r1", "Newer one"), searchResult("r2", "Newer two")]);
+    await waitFor(() => expect(liveRegion().textContent).toBe("2 memories found."));
+
+    slow.resolve([
+      searchResult("r3", "Older one"),
+      searchResult("r4", "Older two"),
+      searchResult("r5", "Older three"),
+    ]);
+    await waitFor(() => expect(input).toHaveProperty("value", "beng"));
+
+    expect(liveRegion().textContent).toBe("2 memories found.");
+  });
+
+  it("clears the announcement when the search is emptied", async () => {
+    post.mockResolvedValue([searchResult("r1", "Result one")]);
+    renderPage();
+    await screen.findByText("I live in Delhi");
+    const input = screen.getByRole("textbox", { name: "Search memories" });
+
+    fireEvent.change(input, { target: { value: "result" } });
+    await waitFor(() => expect(liveRegion().textContent).toBe("1 memory found."));
+
+    fireEvent.change(input, { target: { value: "" } });
+
+    expect(liveRegion().textContent).toBe("");
+  });
+
+  it("leaves focus on the search input when results arrive", async () => {
+    post.mockResolvedValue([searchResult("r1", "Result one")]);
+    renderPage();
+    await screen.findByText("I live in Delhi");
+    const input = screen.getByRole("textbox", { name: "Search memories" });
+
+    input.focus();
+    fireEvent.change(input, { target: { value: "result" } });
+    await waitFor(() => expect(liveRegion().textContent).toBe("1 memory found."));
+
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("disables selection while searching, so the two status regions cannot compete", async () => {
+    post.mockResolvedValue([searchResult("r1", "Result one")]);
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Search memories" }), {
+      target: { value: "result" },
+    });
+
+    await waitFor(() => expect(liveRegion().textContent).toBe("1 memory found."));
+    for (const checkbox of screen.getAllByRole("checkbox")) {
+      expect(checkbox).toHaveProperty("disabled", true);
+    }
+  });
+});
