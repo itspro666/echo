@@ -102,4 +102,7 @@ The memory-engine tests cover scoring, pure ranking, dedup helper behavior, and 
 
 - [x] Goal 1 baseline code audit and defect inventory documented.
 - [x] Require owner-scoped memory embedding jobs and reject mismatched owners — [PR #4](https://github.com/itspro666/echo/pull/4), merged as `c67816262d32eaf9b1f3a0bf255bf148d761cd5c`.
+- [x] Queue embeddings on memory creation/content edits, invalidate stale vectors, and discard stale worker results — [PR #6](https://github.com/itspro666/echo/pull/6), merged as `730f246769382fd4ad0b80873b112c5397f4947c`.
+
+**Validation note:** GitHub Actions lint failed on the repository's existing baseline findings; migration and pytest steps were skipped. The new tests are committed but were not executed in this run. Queue dispatch is best-effort: if Redis/Celery is unavailable, the memory remains saved with a NULL embedding and lexical search remains available; no durable outbox/reconciliation was added in this task.
 - [ ] Goal 1 product acceptance criteria remain open.
