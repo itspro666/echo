@@ -24,6 +24,30 @@ from app.services.memory_engine.ranking import MemoryCandidate, rank_memories
 logger = get_logger(__name__)
 
 
+def _enqueue_memory_embedding(memory: Memory) -> bool:
+    """Queue embedding work only after the memory row has committed."""
+    if memory.embedding is not None:
+        return False
+    if settings.ai_provider.lower() != "openai" or not settings.openai_api_key:
+        return False
+
+    try:
+        from app.workers.tasks import embed_memory
+
+        embed_memory.apply_async(
+            args=(str(memory.id), str(memory.user_id)),
+            queue="embeddings",
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001 - lexical retrieval remains available
+        logger.warning(
+            "could not queue embedding for memory %s (%s)",
+            memory.id,
+            type(exc).__name__,
+        )
+        return False
+
+
 def _as_candidate(memory: Memory, similarity: float = 0.0) -> MemoryCandidate:
     return MemoryCandidate(
         id=str(memory.id),
@@ -59,6 +83,8 @@ def create_memory(
         if duplicate is not None:
             logger.info("memory merged into existing record %s", duplicate.id)
             _apply_update(session, duplicate, content=content, reason="merged_duplicate")
+            duplicate.embedding = embedding
+            session.commit()
             return duplicate
 
     memory = Memory(
@@ -87,6 +113,7 @@ def create_memory(
         )
     )
     session.commit()
+    _enqueue_memory_embedding(memory)
     return memory
 
 
@@ -202,21 +229,26 @@ def _log_access(
     session.commit()
 
 
-def _apply_update(session: Session, memory: Memory, *, content: str, reason: str) -> None:
-    """Update content, keeping a version row for the previous text."""
+def _apply_update(session: Session, memory: Memory, *, content: str, reason: str) -> bool:
+    """Update content and invalidate its old vector if the text really changed."""
+    normalized_content = content.strip()
+    if normalized_content == memory.content:
+        return False
+
     next_version = 1 + max((version.version for version in memory.versions), default=0)
     session.add(
         MemoryVersion(
             memory_id=memory.id,
             version=next_version,
-            content=content.strip(),
+            content=normalized_content,
             change_reason=reason,
             changed_by="system",
             created_at=datetime.now(timezone.utc),
         )
     )
-    memory.content = content.strip()
-    session.commit()
+    memory.content = normalized_content
+    memory.embedding = None
+    return True
 
 
 def update_memory(
@@ -224,14 +256,20 @@ def update_memory(
 ) -> Memory:
     """Apply user edits; a content change always writes a version."""
     memory = get_memory(session, user_id=user_id, memory_id=memory_id)
+    content_changed = False
     if "content" in changes and changes["content"]:
-        _apply_update(session, memory, content=changes["content"], reason="user_edit")
-        memory.verification_status = "user_corrected"
-        memory.confidence_score = max(memory.confidence_score, 0.95)
+        content_changed = _apply_update(
+            session, memory, content=changes["content"], reason="user_edit"
+        )
+        if content_changed:
+            memory.verification_status = "user_corrected"
+            memory.confidence_score = max(memory.confidence_score, 0.95)
     for field_name in ("memory_type", "importance_score", "state", "tags"):
         if field_name in changes and changes[field_name] is not None:
             setattr(memory, field_name, changes[field_name])
     session.commit()
+    if content_changed:
+        _enqueue_memory_embedding(memory)
     return memory
 
 
@@ -260,6 +298,37 @@ def get_memory(session: Session, *, user_id: uuid.UUID, memory_id: uuid.UUID) ->
     if memory is None:
         raise NotFoundError("memory not found")
     return memory
+
+
+def save_embedding_if_content_unchanged(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    memory_id: uuid.UUID,
+    source_content: str,
+    embedding: list[float],
+) -> bool:
+    """Persist a vector only if the owned memory still has the text that was embedded.
+
+    The row lock closes the race between checking the text and writing the vector.
+    A concurrent edit either wins first (and this returns False) or waits until
+    this transaction commits, then clears the vector and queues a fresh task.
+    """
+    memory = session.scalar(
+        select(Memory)
+        .where(Memory.id == memory_id, Memory.user_id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if memory is None:
+        raise NotFoundError("memory not found")
+    if memory.content != source_content:
+        return False
+    if memory.state not in ("active", "candidate") or memory.deleted_at is not None:
+        return False
+
+    memory.embedding = embedding
+    return True
 
 
 def list_memories(
