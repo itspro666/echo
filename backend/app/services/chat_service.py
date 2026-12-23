@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 
@@ -233,15 +234,24 @@ def complete_turn(
     return assistant_row
 
 
-def generate_reply(messages: list[ChatMessage]) -> tuple[str, dict]:
-    """Call the provider synchronously for the non-streaming endpoint."""
-    import asyncio
-
+async def generate_reply_async(messages: list[ChatMessage]) -> tuple[str, dict]:
+    """Call the provider from inside a running event loop."""
     provider = get_ai_provider()
-    result = asyncio.get_event_loop().run_until_complete(provider.generate_response(messages))
+    result = await provider.generate_response(messages)
     usage = {
         "prompt_tokens": result.usage.prompt_tokens,
         "completion_tokens": result.usage.completion_tokens,
         "model": result.model,
     }
     return result.text, usage
+
+
+def generate_reply(messages: list[ChatMessage]) -> tuple[str, dict]:
+    """Call the provider from a thread that owns its loop.
+
+    `POST /api/v1/chat` is a sync endpoint, so Starlette runs it in a worker
+    thread with no current event loop: `asyncio.run` builds a private one for
+    the call, which is what makes this safe there. Callers already inside a loop
+    must await `generate_reply_async` instead.
+    """
+    return asyncio.run(generate_reply_async(messages))
