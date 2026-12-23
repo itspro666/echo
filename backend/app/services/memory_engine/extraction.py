@@ -179,7 +179,6 @@ def validate_extraction_result(
     if not isinstance(raw_memories, list) or len(raw_memories) > MAX_EXTRACTED_MEMORIES:
         raise ProviderError("the extraction provider returned an invalid memories list")
 
-    source_folded = source_message.casefold()
     extracted: list[ExtractedMemory] = []
     seen: set[str] = set()
     required_fields = {
@@ -205,7 +204,7 @@ def validate_extraction_result(
             raise ProviderError("the extraction provider returned an unsupported memory type")
         if not isinstance(evidence, str) or not 4 <= len(evidence.strip()) <= 500:
             raise ProviderError("the extraction provider returned invalid source evidence")
-        if evidence.casefold() not in source_folded:
+        if evidence not in source_message:
             raise ProviderError("the extraction provider cited evidence outside the source message")
         if (
             not isinstance(tags, list)
