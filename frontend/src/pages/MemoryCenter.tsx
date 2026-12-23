@@ -2,25 +2,14 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../lib/api";
-import type { Memory } from "../lib/types";
+import type { Memory, MemoryVersion } from "../lib/types";
 import { getRelatedMemoryId, splitMemories } from "../lib/memory-conflicts";
+import MemoryTimeline from "../components/MemoryTimeline";
 
 const TYPES = [
   "personal_fact", "preference", "goal", "experience", "event",
   "knowledge", "decision", "relationship", "learning_progress", "confirmed_pattern",
 ];
-
-interface MemoryVersion {
-  id: string;
-  version: number;
-  content: string;
-  change_reason: string;
-  changed_by: string;
-  source_message_id: string | null;
-  source_conversation_id: string | null;
-  related_memory_id: string | null;
-  created_at: string;
-}
 
 interface ConflictResult {
   memory: Memory;
@@ -33,6 +22,7 @@ export default function MemoryCenter() {
   const [query, setQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [historyId, setHistoryId] = useState<string | null>(null);
+  const [timelineId, setTimelineId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
 
   const { data: memories = [], isLoading, isError } = useQuery({
@@ -46,15 +36,26 @@ export default function MemoryCenter() {
     queryFn: () =>
       api.get<Memory[]>("/memories?state=active&verification_status=disputed&limit=200"),
   });
-  const { data: versions = [], isLoading: historyLoading } = useQuery({
-    queryKey: ["memory-versions", historyId],
-    queryFn: () => api.get<MemoryVersion[]>(`/memories/${historyId}/versions`),
-    enabled: Boolean(historyId),
+  const openMemoryId = timelineId ?? historyId;
+  const {
+    data: versions = [],
+    isLoading: historyLoading,
+    isError: historyError,
+  } = useQuery({
+    queryKey: ["memory-versions", openMemoryId],
+    queryFn: () => api.get<MemoryVersion[]>(`/memories/${openMemoryId}/versions`),
+    enabled: Boolean(openMemoryId),
   });
+  const timelineMemory = useMemo(
+    () => [...memories, ...disputedMemories].find((memory) => memory.id === timelineId) ?? null,
+    [memories, disputedMemories, timelineId],
+  );
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["memories"] });
-    if (historyId) await queryClient.invalidateQueries({ queryKey: ["memory-versions", historyId] });
+    if (openMemoryId) {
+      await queryClient.invalidateQueries({ queryKey: ["memory-versions", openMemoryId] });
+    }
   };
 
   const confirm = useMutation({
@@ -191,6 +192,7 @@ export default function MemoryCenter() {
                 </div>
                 <div className="flex shrink-0 flex-wrap gap-2">
                   <button className="btn-ghost" onClick={() => setHistoryId(memory.id)}>Source history</button>
+                  <button className="btn-ghost" onClick={() => setTimelineId(memory.id)}>Timeline</button>
                   <button className="btn-ghost" onClick={() => confirm.mutate(memory.id)}>Confirm</button>
                   <button className="btn-ghost text-red-600" onClick={() => remove.mutate(memory.id)}>Delete</button>
                 </div>
@@ -224,6 +226,16 @@ export default function MemoryCenter() {
           />
         ))}
       </section>
+
+      {timelineMemory && (
+        <MemoryTimeline
+          memory={timelineMemory}
+          versions={versions}
+          isLoading={historyLoading}
+          isError={historyError}
+          onClose={() => setTimelineId(null)}
+        />
+      )}
 
       {historyId && (
         <section className="card space-y-3" aria-label="Memory source and version history">
