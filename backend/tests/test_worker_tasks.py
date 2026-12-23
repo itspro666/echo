@@ -1,7 +1,7 @@
 """Durable embedding worker ownership, retry, and stale-result tests."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -17,9 +17,9 @@ def make_job(memory_id: uuid.UUID, user_id: uuid.UUID):
         attempts=1,
         payload={"memory_id": str(memory_id), "user_id": str(user_id)},
         dedupe_key=f"memory_embedding:{memory_id}",
-        available_at=datetime.now(timezone.utc),
+        available_at=datetime.now(UTC),
         locked_at=None,
-        dispatched_at=datetime.now(timezone.utc),
+        dispatched_at=datetime.now(UTC),
         finished_at=None,
         last_error=None,
     )
