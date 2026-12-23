@@ -461,7 +461,7 @@ def test_list_memory_versions_checks_owner_and_orders_history(monkeypatch):
     monkeypatch.setattr(
         memory_service,
         "get_memory",
-        lambda _session, *, user_id: memory,
+        lambda _session, *, user_id, memory_id: memory,
     )
 
     versions = memory_service.list_memory_versions(
