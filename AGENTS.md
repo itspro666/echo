@@ -115,6 +115,7 @@ Initial status: all six goals are open. Update this section only after completin
 - [x] Add user-reviewed memory conflict flagging, keep-both confirmation, explicit supersession links, and source-preserving version history — [PR #14](https://github.com/itspro666/echo/pull/14), merged as `cf2f9790fa995e22f3fef1c1ed22300f22840a4e`.
 - [x] Add Memory Center controls to select two same-type memories, flag a conflict, inspect source/version history, and resolve with explicit keep-both or supersession; disputed memories are listed by verification status, since `disputed` is not a lifecycle state — [PR #16](https://github.com/itspro666/echo/pull/16), merged as `b2587608793c06f455a4176237b73948ed511d9b`.
 - [x] Add database-backed lifecycle and cross-user integration tests over the real schema: provenance, versioning, soft delete, conflict flagging, keep-both and supersession links, version history, retrieval exclusion rules, and isolation for read/edit/delete/flag/retrieve — [PR #22](https://github.com/itspro666/echo/pull/22), merged as `b9787079b72293d9e2802ccf5ade8ae7b6309546`.
+- [x] Add the memory timeline view: per-memory chronological history from the existing version endpoint, with deterministic ordering, timezone-correct timestamps, filters limited to returnable event types, read-only historical snapshots and no invented events — [PR #24](https://github.com/itspro666/echo/pull/24), merged as `5aba7a7016434bd1c0661ad6321a91495e305819`.
 
 ### Goal 6 — completed subtasks
 
