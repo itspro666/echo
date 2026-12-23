@@ -247,7 +247,6 @@ def test_safe_embedding_uses_a_fresh_event_loop(monkeypatch):
     provider.generate_embedding.assert_awaited_once_with("memory text")
 
 
-
 def test_inactive_memories_do_not_create_embedding_jobs(monkeypatch):
     session = MagicMock()
     memory = make_memory(embedding=None, state="archived")
