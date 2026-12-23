@@ -104,6 +104,7 @@ Initial status: all six goals are open. Update this section only after completin
 
 - [x] Restore both CI gates: backend Ruff/Black findings fixed without weakening security, the missing `frontend/package-lock.json` generated from the real manifest, the frontend test suite wired into CI, and six stale tests aligned with the shipped behaviour after they were found failing for the first time — [PR #17](https://github.com/itspro666/echo/pull/17), merged as `21f5fb2a0d883861417d96039298a84558d7dae6`.
 - [x] Make the frontend test gate strict: remove `passWithNoTests` once a real suite exists, so CI fails if tests disappear or are not discovered — [PR #19](https://github.com/itspro666/echo/pull/19), merged as `49a5eddf1a1fffefef9a5d65975ba2b0a2e7f776`.
+- [x] Repair the frontend lint gate: add the ESLint flat config and its plugins (the `lint` script had no ESLint dependency and no config, and CI never ran it), fix the one real violation it found, and run lint in CI ahead of typecheck, tests and build — [PR #26](https://github.com/itspro666/echo/pull/26), merged as `70a40fc63c6167fb72fd0bb35505ea6a6142bcc6`.
 
 ### Goal 1 — completed subtasks
 
