@@ -259,6 +259,12 @@ def embed_memory(memory_id: str, user_id: str, job_id: str) -> dict:
             return {"status": "invalid_request"}
         if job.status == "completed":
             return {"status": "already_completed"}
+        if (
+            job.status == "processing"
+            and job.locked_at is not None
+            and job.locked_at > datetime.now(UTC) - EMBEDDING_JOB_LEASE
+        ):
+            return {"status": "already_processing"}
 
         job.status = "processing"
         job.locked_at = datetime.now(UTC)
