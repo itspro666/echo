@@ -1,7 +1,7 @@
 """Dispatcher behavior for the durable memory-embedding outbox."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -10,7 +10,7 @@ from app.workers import tasks
 
 
 def make_job():
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     memory_id = uuid.uuid4()
     user_id = uuid.uuid4()
     return SimpleNamespace(
@@ -52,7 +52,7 @@ def test_dispatcher_claims_jobs_with_skip_locked_and_recovers_broker_failure(mon
         rescheduled.append((job_id, user_id, reason))
         job.status = "queued"
         job.last_error = reason
-        job.available_at = datetime.now(timezone.utc) + timedelta(seconds=30)
+        job.available_at = datetime.now(UTC) + timedelta(seconds=30)
         return True
 
     publish = MagicMock(side_effect=RuntimeError("redis unavailable"))
@@ -137,7 +137,7 @@ def test_reschedule_persists_retry_window_and_preserves_dedupe_key():
     job = make_job()
     job.status = "processing"
     job.attempts = 3
-    now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 
     tasks._reschedule_embedding_job(
         job,
