@@ -85,7 +85,9 @@ def downgrade() -> None:
     if "ix_background_jobs_dispatch" in existing_indexes:
         op.drop_index("ix_background_jobs_dispatch", table_name="background_jobs")
 
-    existing_columns = {column["name"] for column in sa.inspect(bind).get_columns("background_jobs")}
+    existing_columns = {
+        column["name"] for column in sa.inspect(bind).get_columns("background_jobs")
+    }
     for column_name in ("dispatched_at", "locked_at", "dedupe_key", "available_at"):
         if column_name in existing_columns:
             op.drop_column("background_jobs", column_name)
