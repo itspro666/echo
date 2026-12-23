@@ -183,3 +183,51 @@ describe("MemoryCenter conflict review", () => {
     expect((await screen.findAllByText(/not available in this list/)).length).toBeGreaterThan(0);
   });
 });
+
+describe("Memory Center filters", () => {
+  it("exposes an accessible name for the search input", async () => {
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    const search = screen.getByRole("textbox", { name: "Search memories" });
+    expect(search).toHaveProperty("placeholder", "Search memories");
+  });
+
+  it("exposes an accessible name for the type filter", async () => {
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    const filter = screen.getByRole("combobox", { name: "Filter memories by type" });
+    expect(filter).toHaveProperty("value", "");
+    // The options are unchanged, so the control still describes what it filters.
+    expect(screen.getByRole("option", { name: "All types" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "personal fact" })).toBeTruthy();
+  });
+
+  it("still searches after two characters", async () => {
+    post.mockResolvedValue([]);
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Search memories" }), {
+      target: { value: "beng" },
+    });
+
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/memories/search", { query: "beng", limit: 10 }),
+    );
+  });
+
+  it("still re-queries the listing when the type filter changes", async () => {
+    renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Filter memories by type" }), {
+      target: { value: "preference" },
+    });
+
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith(expect.stringContaining("memory_type=preference")),
+    );
+  });
+});

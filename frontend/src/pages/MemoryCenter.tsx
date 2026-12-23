@@ -133,12 +133,18 @@ export default function MemoryCenter() {
           </p>
         </div>
         <div className="flex gap-2">
-          <select className="input w-44" value={filter} onChange={(event) => setFilter(event.target.value)}>
+          <select
+            className="input w-44"
+            aria-label="Filter memories by type"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          >
             <option value="">All types</option>
             {TYPES.map((type) => <option key={type} value={type}>{type.replace(/_/g, " ")}</option>)}
           </select>
           <input
             className="input w-56"
+            aria-label="Search memories"
             placeholder="Search memories"
             value={query}
             onChange={(event) => {
