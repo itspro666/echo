@@ -3,6 +3,7 @@
 # ruff: noqa: B008  # FastAPI dependencies are intentionally declared with Depends defaults.
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -28,14 +29,28 @@ router = APIRouter(prefix="/memories", tags=["memories"])
 @router.get("", response_model=list[MemoryOut])
 def list_memories(
     memory_type: str | None = Query(default=None),
-    state: str | None = Query(default="active"),
+    # Mirrors MEMORY_STATES. Typed rather than a free string so a value that
+    # cannot match any row (for example `disputed`, which is a verification
+    # status) is rejected instead of silently returning an empty list.
+    state: Literal["candidate", "active", "superseded", "archived", "deleted"] | None = Query(
+        default="active"
+    ),
+    verification_status: (
+        Literal["ai_extracted", "user_confirmed", "user_corrected", "disputed"] | None
+    ) = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ):
     return memory_service.list_memories(
-        session, user_id=user.id, memory_type=memory_type, state=state, limit=limit, offset=offset
+        session,
+        user_id=user.id,
+        memory_type=memory_type,
+        state=state,
+        verification_status=verification_status,
+        limit=limit,
+        offset=offset,
     )
 
 

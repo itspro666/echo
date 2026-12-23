@@ -687,6 +687,7 @@ def list_memories(
     user_id: uuid.UUID,
     memory_type: str | None = None,
     state: str | None = "active",
+    verification_status: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> list[Memory]:
@@ -695,5 +696,10 @@ def list_memories(
         query = query.where(Memory.memory_type == memory_type)
     if state:
         query = query.where(Memory.state == state)
+    # `disputed` is a verification status, not a lifecycle state: disputed
+    # memories stay `active` so they remain visible for review while being
+    # excluded from retrieval.
+    if verification_status:
+        query = query.where(Memory.verification_status == verification_status)
     query = query.order_by(Memory.created_at.desc()).limit(limit).offset(offset)
     return list(session.scalars(query).all())
