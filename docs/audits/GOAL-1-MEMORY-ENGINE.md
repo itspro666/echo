@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23  
 **Branch:** `docs/goal1-memory-engine-audit`  
-**Scope:** Read-only audit of the existing memory lifecycle, extraction, retrieval, background tasks, and relevant tests. No application code or database schema was changed in this task.
+**Scope:** Baseline audit of the memory lifecycle, extraction, retrieval, background tasks, and relevant tests. Subsequent implementation changes are recorded under their merged PRs below.
 
 ## Executive summary
 
@@ -95,8 +95,8 @@ The memory-engine tests cover scoring, pure ranking, dedup helper behavior, and 
 
 - Inspected the current `main` versions of the memory model, schemas, service, extraction and ranking modules, chat service, memory API routes, Celery tasks/configuration, and memory-related tests.
 - Cross-checked the findings against `AGENTS.md`, `docs/SPEC.md`, `docs/DATABASE.md`, and `docs/ROADMAP.md`.
-- No application code, migrations, or database were changed.
-- No automated tests or application build were run for this read-only documentation audit.
+- The original audit was read-only; subsequent code changes are recorded by PR number in the status list below.
+- No automated tests or application build were run as part of the original read-only audit.
 
 ## Status
 
