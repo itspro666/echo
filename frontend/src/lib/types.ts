@@ -42,6 +42,24 @@ export interface Memory {
   tags: string[];
   created_at: string;
   updated_at: string;
+  // Returned by `MemoryOut`; optional because older payloads and tests omit them.
+  source_message_id?: string | null;
+  source_conversation_id?: string | null;
+  superseded_by_memory_id?: string | null;
+  last_accessed_at?: string | null;
+}
+
+/** One immutable row of `memory_versions`, as returned by the history endpoint. */
+export interface MemoryVersion {
+  id: string;
+  version: number;
+  content: string;
+  change_reason: string;
+  changed_by: string;
+  source_message_id: string | null;
+  source_conversation_id: string | null;
+  related_memory_id: string | null;
+  created_at: string;
 }
 
 export interface Goal {
