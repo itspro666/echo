@@ -3,7 +3,13 @@
 from datetime import datetime, timedelta, timezone
 
 from app.services.memory_engine.extraction import classify, confidence_for_verification
-from app.services.memory_engine.ranking import MemoryCandidate, deduplicate, jaccard, rank_memories
+from app.services.memory_engine.ranking import (
+    MemoryCandidate,
+    deduplicate,
+    is_duplicate_content,
+    jaccard,
+    rank_memories,
+)
 from app.services.memory_engine.scoring import cosine_similarity, recency_score, retrieval_score
 
 NOW = datetime(2026, 12, 22, tzinfo=timezone.utc)
@@ -77,6 +83,52 @@ def test_jaccard_and_dedup():
     third = candidate(id="c", content="My favourite food is biryani")
     kept = deduplicate([first, second, third], threshold=0.9)
     assert len(kept) == 2
+
+
+def test_dedup_only_collapses_same_memory_type():
+    first = candidate(id="a", memory_type="goal")
+    second = candidate(id="b", memory_type="knowledge")
+    assert len(deduplicate([first, second], threshold=0.9)) == 2
+
+
+def test_dedup_preserves_negated_or_conflicting_history():
+    positive = candidate(id="positive", content="I like learning Python")
+    negative = candidate(id="negative", content="I do not like learning Python")
+    assert len(deduplicate([positive, negative], threshold=0.7)) == 2
+    assert not is_duplicate_content(
+        "I like learning Python",
+        "I do not like learning Python",
+        threshold=0.7,
+    )
+
+
+def test_dedup_preserves_changed_values():
+    delhi = candidate(id="delhi", content="I currently live in Delhi")
+    bengaluru = candidate(id="bengaluru", content="I currently live in Bengaluru")
+    assert len(deduplicate([delhi, bengaluru], threshold=0.7)) == 2
+
+
+def test_duplicate_rule_normalizes_case_and_punctuation():
+    assert is_duplicate_content(
+        "I prefer practical coding examples!",
+        "i prefer practical coding examples",
+        threshold=0.92,
+    )
+
+
+def test_semantic_match_requires_lexical_anchor():
+    assert is_duplicate_content(
+        "I prefer practical coding examples",
+        "I prefer hands-on coding examples",
+        threshold=0.92,
+        semantic_similarity=0.97,
+    )
+    assert not is_duplicate_content(
+        "I prefer practical coding examples",
+        "I strongly favour backend engineering",
+        threshold=0.92,
+        semantic_similarity=0.97,
+    )
 
 
 def test_extraction_ignores_small_talk():
