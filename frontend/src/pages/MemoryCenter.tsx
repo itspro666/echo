@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../lib/api";
 import type { Memory } from "../lib/types";
-import { getRelatedMemoryId } from "../lib/memory-conflicts";
+import { getRelatedMemoryId, splitMemories } from "../lib/memory-conflicts";
 
 const TYPES = [
   "personal_fact", "preference", "goal", "experience", "event",
@@ -39,9 +39,12 @@ export default function MemoryCenter() {
     queryKey: ["memories", filter],
     queryFn: () => api.get<Memory[]>(`/memories?state=active${filter ? `&memory_type=${filter}` : ""}`),
   });
-  const { data: disputed = [], isLoading: disputedLoading } = useQuery({
+  const { data: disputedMemories = [], isLoading: disputedLoading } = useQuery({
     queryKey: ["memories", "disputed"],
-    queryFn: () => api.get<Memory[]>("/memories?state=disputed&limit=200"),
+    // `disputed` is a verification status, not a lifecycle state: disputed
+    // memories stay `active` so the user can still see them for review.
+    queryFn: () =>
+      api.get<Memory[]>("/memories?state=active&verification_status=disputed&limit=200"),
   });
   const { data: versions = [], isLoading: historyLoading } = useQuery({
     queryKey: ["memory-versions", historyId],
@@ -92,11 +95,12 @@ export default function MemoryCenter() {
     onError: () => setNotice("Conflict resolution failed. The memories were not changed."),
   });
 
+  const activeMemories = useMemo(() => splitMemories(memories).active, [memories]);
   const selected = useMemo(
-    () => memories.filter((memory) => selectedIds.includes(memory.id)),
-    [memories, selectedIds],
+    () => activeMemories.filter((memory) => selectedIds.includes(memory.id)),
+    [activeMemories, selectedIds],
   );
-  const visible = query.trim() ? search.data ?? [] : memories;
+  const visible = query.trim() ? search.data ?? [] : activeMemories;
   const pairReady = selected.length === 2 && selected[0].memory_type === selected[1].memory_type;
 
   const toggleSelected = (id: string) => {
@@ -204,14 +208,14 @@ export default function MemoryCenter() {
           </p>
         </div>
         {disputedLoading && <p className="text-sm text-ink-500">Loading disputed memories...</p>}
-        {!disputedLoading && disputed.length === 0 && (
+        {!disputedLoading && disputedMemories.length === 0 && (
           <div className="card text-sm text-ink-500">No unresolved conflicts.</div>
         )}
-        {disputed.map((memory) => (
+        {disputedMemories.map((memory) => (
           <ConflictReviewCard
             key={memory.id}
             memory={memory}
-            disputed={disputed}
+            disputed={disputedMemories}
             onHistory={() => setHistoryId(memory.id)}
             onResolve={(relatedId, resolution) => resolve.mutate({
               memoryId: memory.id, relatedId, resolution,

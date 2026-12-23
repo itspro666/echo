@@ -510,3 +510,20 @@ def test_memory_version_schema_exposes_conflict_and_source_references():
     assert "source_conversation_id" in fields
     assert "related_memory_id" in fields
     assert "change_reason" in fields
+
+
+def test_disputed_memories_are_listed_by_verification_status_not_state():
+    """`disputed` is a verification status; no memory ever has that state."""
+    session = MagicMock()
+    session.scalars.return_value.all.return_value = []
+
+    memory_service.list_memories(
+        session,
+        user_id=uuid.uuid4(),
+        state="active",
+        verification_status="disputed",
+    )
+
+    sql = str(session.scalars.call_args.args[0].compile())
+    assert "memories.state" in sql
+    assert "memories.verification_status" in sql
