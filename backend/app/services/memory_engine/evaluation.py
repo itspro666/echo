@@ -20,6 +20,11 @@ Definitions, so the numbers mean something specific:
 It needs no database and writes nothing. Running it against the real provider
 requires `ECHO_OPENAI_API_KEY`; without one it refuses rather than reporting a
 score for a pipeline it never exercised.
+
+The shipped corpus (`tests/fixtures/extraction_cases.json`) is an initial,
+hand-authored, indicative set of 21 messages, not real traffic; see
+`tests/fixtures/README.md`. A score from it shows whether a change moved in the
+right direction, not how good extraction is in production.
 """
 
 from __future__ import annotations
