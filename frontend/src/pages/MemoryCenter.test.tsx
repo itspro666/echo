@@ -656,3 +656,109 @@ describe("Memory Center stale search responses", () => {
     expect(liveRegion().textContent).toBe("1 memory found.");
   });
 });
+
+describe("Memory Center short queries", () => {
+  function searchInput(): HTMLElement {
+    return screen.getByRole("textbox", { name: "Search memories" });
+  }
+
+  function withListing() {
+    get.mockImplementation(async (path: string) => {
+      if (path.includes("verification_status=disputed")) return [CURRENT, RELATED];
+      return [memory({ id: "kept", content: "Unfiltered memory", verification_status: "ai_extracted" })];
+    });
+  }
+
+  it("drops the previous results when the query is shortened to one character", async () => {
+    withListing();
+    post.mockResolvedValue([searchResult("r1", "Search hit")]);
+    renderPage();
+    await screen.findByText("Unfiltered memory");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "search" } });
+    await waitFor(() => expect(screen.getByText("Search hit")).toBeTruthy());
+
+    fireEvent.change(input, { target: { value: "s" } });
+
+    expect(screen.queryByText("Search hit")).toBeNull();
+    expect(screen.getByText("Unfiltered memory")).toBeTruthy();
+    expect(liveRegion().textContent).toBe("");
+  });
+
+  it("shows nothing from a previous search while a shortened query is pending", async () => {
+    withListing();
+    const pending = deferred<Memory[]>();
+    post.mockReturnValue(pending.promise);
+    renderPage();
+    await screen.findByText("Unfiltered memory");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "search" } });
+    fireEvent.change(input, { target: { value: "s" } });
+    pending.resolve([searchResult("r1", "Late hit")]);
+    await waitFor(() => expect(input).toHaveProperty("value", "s"));
+
+    expect(screen.queryByText("Late hit")).toBeNull();
+    expect(screen.getByText("Unfiltered memory")).toBeTruthy();
+    expect(liveRegion().textContent).toBe("");
+  });
+
+  it("drops a stale search error when the query is shortened to one character", async () => {
+    withListing();
+    post.mockRejectedValue(new Error("nope"));
+    renderPage();
+    await screen.findByText("Unfiltered memory");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "broken" } });
+    await waitFor(() =>
+      expect(screen.getByText("Unable to load memories. Please try again.")).toBeTruthy(),
+    );
+
+    fireEvent.change(input, { target: { value: "b" } });
+
+    expect(screen.queryByText("Unable to load memories. Please try again.")).toBeNull();
+    expect(screen.getByText("Unfiltered memory")).toBeTruthy();
+    expect(liveRegion().textContent).toBe("");
+  });
+
+  it("keeps the unfiltered listing when the query is cleared", async () => {
+    withListing();
+    post.mockResolvedValue([searchResult("r1", "Search hit")]);
+    renderPage();
+    await screen.findByText("Unfiltered memory");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "search" } });
+    await waitFor(() => expect(screen.getByText("Search hit")).toBeTruthy());
+
+    fireEvent.change(input, { target: { value: "" } });
+
+    expect(screen.queryByText("Search hit")).toBeNull();
+    expect(screen.getByText("Unfiltered memory")).toBeTruthy();
+  });
+
+  it("shows only the current query's results after a valid search follows a short one", async () => {
+    withListing();
+    post.mockImplementation((_path: string, body?: unknown) => {
+      const query = (body as { query?: string } | undefined)?.query;
+      if (query === "alpha") return Promise.resolve([searchResult("a1", "Alpha hit")]);
+      return Promise.resolve([searchResult("b1", "Beta hit")]);
+    });
+    renderPage();
+    await screen.findByText("Unfiltered memory");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "alpha" } });
+    await waitFor(() => expect(screen.getByText("Alpha hit")).toBeTruthy());
+
+    fireEvent.change(input, { target: { value: "a" } });
+    expect(screen.queryByText("Alpha hit")).toBeNull();
+
+    fireEvent.change(input, { target: { value: "beta" } });
+    await waitFor(() => expect(screen.getByText("Beta hit")).toBeTruthy());
+    expect(screen.queryByText("Alpha hit")).toBeNull();
+    expect(liveRegion().textContent).toBe("1 memory found.");
+  });
+});
