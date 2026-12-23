@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass
 
 from app.core.errors import ProviderError
+from app.models.memory import MEMORY_TYPES
 from app.providers.base import AIProvider, ChatMessage
 
 FIRST_PERSON = re.compile(r"\b(i|i'm|i've|i'd|i'll|my|me|mine|myself)\b", re.I)
@@ -56,18 +57,7 @@ EXTRACTION_SCHEMA = {
                     "content": {"type": "string"},
                     "memory_type": {
                         "type": "string",
-                        "enum": [
-                            "personal_fact",
-                            "preference",
-                            "goal",
-                            "experience",
-                            "event",
-                            "knowledge",
-                            "decision",
-                            "relationship",
-                            "learning_progress",
-                            "confirmed_pattern",
-                        ],
+                        "enum": list(MEMORY_TYPES),
                     },
                     "importance": {"type": "number", "minimum": 0, "maximum": 1},
                     "confidence": {"type": "number", "minimum": 0, "maximum": 1},
@@ -188,8 +178,6 @@ def validate_extraction_result(
     raw_memories = result["memories"]
     if not isinstance(raw_memories, list) or len(raw_memories) > MAX_EXTRACTED_MEMORIES:
         raise ProviderError("the extraction provider returned an invalid memories list")
-
-    from app.models.memory import MEMORY_TYPES
 
     source_folded = source_message.casefold()
     extracted: list[ExtractedMemory] = []
