@@ -299,6 +299,7 @@ def get_memory(session: Session, *, user_id: uuid.UUID, memory_id: uuid.UUID) ->
         raise NotFoundError("memory not found")
     return memory
 
+
 def save_embedding_if_content_unchanged(
     session: Session,
     *,
