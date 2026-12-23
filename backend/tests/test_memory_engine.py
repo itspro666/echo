@@ -114,6 +114,11 @@ def test_duplicate_rule_normalizes_case_and_punctuation():
     )
 
 
+def test_duplicate_rule_preserves_numeric_values_and_short_terms():
+    assert not is_duplicate_content("I am 18 years old", "I am 22 years old")
+    assert not is_duplicate_content("I work with AI systems", "I work with ML systems")
+
+
 def test_nearby_but_changed_tokens_are_not_automatically_merged():
     assert not is_duplicate_content(
         "I prefer practical coding examples",
