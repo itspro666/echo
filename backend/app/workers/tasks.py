@@ -681,6 +681,7 @@ def extract_memories(
                 Conversation.user_id == parsed_user_id,
                 Conversation.status != "deleted",
             )
+            .with_for_update()
         )
         if current_message is None:
             _complete_embedding_job(job)
@@ -696,7 +697,9 @@ def extract_memories(
             return {"status": "retry_scheduled"}
 
         current_prefs = session.scalar(
-            select(UserSettings).where(UserSettings.user_id == parsed_user_id)
+            select(UserSettings)
+            .where(UserSettings.user_id == parsed_user_id)
+            .with_for_update()
         )
         if current_prefs is not None and not current_prefs.memory_enabled:
             _complete_embedding_job(job)
@@ -755,6 +758,7 @@ def extract_memories(
         return {"status": "retry_scheduled"}
     finally:
         session.close()
+
 
 @celery.task
 def consolidate_memories() -> dict:
