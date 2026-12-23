@@ -6,10 +6,14 @@ ECHO is a multi-user AI assistant that keeps a structured, inspectable memory of
 what you choose to share, and grounds every answer in that memory instead of
 guessing. You can see every memory it holds, edit it, confirm it or delete it.
 
-> Status: **foundation release (v0.1.0)**. The schema, auth, chat, memory engine,
-> goals, mood journal, graph read API, settings and worker are implemented and
-> tested. Model-assisted memory extraction and the tool framework are specified
-> but not finished — see [docs/ROADMAP.md](docs/ROADMAP.md) for the exact list.
+> Status: **foundation release (v0.1.0)**. The schema, auth, chat, memory engine
+> (including provider-assisted extraction with source evidence, durable
+> embedding and extraction outboxes, reviewed conflict resolution and a Memory
+> Center with a per-memory timeline), goals, mood journal, graph read API,
+> settings and the worker are implemented and tested. The tool framework,
+> billing and RLS hardening are specified but not finished, and extraction
+> precision has a harness but no measured result yet — see
+> [docs/ROADMAP.md](docs/ROADMAP.md) for the exact list.
 
 ## What makes it different from a chatbot
 
@@ -63,14 +67,23 @@ uvicorn app.main:app --reload
 ## Tests
 
 ```bash
-cd backend && pytest -q        # 32 tests, no database or API key needed
-cd frontend && npm run typecheck && npm run build
+cd backend && pytest -q        # 150 tests; no API key needed
+cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 ```
+
+16 of the backend tests are database-backed and need PostgreSQL with `pgvector`;
+without a reachable database they are skipped rather than failed. CI sets
+`ECHO_TEST_REQUIRE_DATABASE=1`, so a missing database there is an error, not a
+skip.
 
 The backend suite covers the rules that must not silently break: password
 hashing, token typing and expiry, recency decay, retrieval scoring bounds,
-ranking filters, deduplication, extraction classification and prompt assembly —
-plus API-level checks that protected routes reject unauthenticated callers.
+ranking filters, deduplication, extraction classification, prompt assembly and
+model-output validation — plus API-level checks that protected routes reject
+unauthenticated callers, a threadpool regression test for the chat endpoint,
+and integration tests for memory lifecycle, conflict resolution and cross-user
+isolation. The frontend suite covers the API client, the conflict-pair resolver,
+the memory timeline and the ESLint configuration itself.
 
 ## Project layout
 
@@ -84,7 +97,7 @@ echo/
 │   │   ├── models/            account · chat · memory · goals · insights · system
 │   │   ├── providers/         AIProvider / EmbeddingProvider contracts + OpenAI
 │   │   ├── services/
-│   │   │   ├── memory_engine/ extraction · scoring · ranking
+│   │   │   ├── memory_engine/ extraction · scoring · ranking · evaluation
 │   │   │   ├── reasoning/     prompt assembly
 │   │   │   ├── auth_service.py · chat_service.py · memory_service.py
 │   │   ├── workers/           celery app + tasks
