@@ -37,8 +37,9 @@
 
 ## Next three things, in order
 
-1. Add database-backed lifecycle and cross-user integration tests for conflict
-   flagging, pair resolution, supersession links, version history and retrieval.
-2. Measure provider-assisted extraction precision against a labelled set of
+1. Measure provider-assisted extraction precision against a labelled set of
    conversations before broadening automatic memory promotion.
-3. Build the memory timeline view over the existing version and access data.
+2. Build the memory timeline view over the existing version and access data.
+3. Decide whether the API should expose soft-deleted memories: `list_memories`
+   excludes `deleted_at` rows unconditionally, so `state="deleted"` can never
+   match, and the UI has no way to show what was removed.
