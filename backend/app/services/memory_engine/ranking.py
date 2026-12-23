@@ -1,8 +1,9 @@
 """Ranking and filtering of retrieved memories."""
 
-import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+
+import re
 
 from app.services.memory_engine.scoring import retrieval_score
 
