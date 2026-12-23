@@ -103,6 +103,7 @@ Initial status: all six goals are open. Update this section only after completin
 ### Cross-cutting — completed subtasks
 
 - [x] Restore both CI gates: backend Ruff/Black findings fixed without weakening security, the missing `frontend/package-lock.json` generated from the real manifest, the frontend test suite wired into CI, and six stale tests aligned with the shipped behaviour after they were found failing for the first time — [PR #17](https://github.com/itspro666/echo/pull/17), merged as `21f5fb2a0d883861417d96039298a84558d7dae6`.
+- [x] Make the frontend test gate strict: remove `passWithNoTests` once a real suite exists, so CI fails if tests disappear or are not discovered — [PR #19](https://github.com/itspro666/echo/pull/19), merged as `49a5eddf1a1fffefef9a5d65975ba2b0a2e7f776`.
 
 ### Goal 1 — completed subtasks
 
@@ -113,6 +114,10 @@ Initial status: all six goals are open. Update this section only after completin
 - [x] Apply provenance-safe ordered-token duplicate handling at creation and retrieval, including the no-embedding path, while retaining source-linked duplicate observations and preserving changed or conflicting facts — [PR #12](https://github.com/itspro666/echo/pull/12), merged as `eadf78825f86a407658bc1691a67c2dd43ac09cc`.
 - [x] Add user-reviewed memory conflict flagging, keep-both confirmation, explicit supersession links, and source-preserving version history — [PR #14](https://github.com/itspro666/echo/pull/14), merged as `cf2f9790fa995e22f3fef1c1ed22300f22840a4e`.
 - [x] Add Memory Center controls to select two same-type memories, flag a conflict, inspect source/version history, and resolve with explicit keep-both or supersession; disputed memories are listed by verification status, since `disputed` is not a lifecycle state — [PR #16](https://github.com/itspro666/echo/pull/16), merged as `b2587608793c06f455a4176237b73948ed511d9b`.
+
+### Goal 6 — completed subtasks
+
+- [x] Restore `POST /api/v1/chat`: the provider call used `asyncio.get_event_loop().run_until_complete` from a sync endpoint, which Starlette runs in a worker thread with no event loop, so the endpoint returned 500 on every request. Now an async primitive plus a sync wrapper that owns its loop, covered by tests in the anyio threadpool, a plain thread and through the endpoint itself — [PR #20](https://github.com/itspro666/echo/pull/20), merged as `21744d29c62e52d355cc52ea958417068d08ae1c`.
 
 - [ ] Goal 1 — Persistent, trustworthy long-term memory
 - [ ] Goal 2 — Accurate hybrid semantic memory search
