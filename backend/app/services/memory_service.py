@@ -90,6 +90,7 @@ def create_memory(
     source_conversation_id: uuid.UUID | None = None,
     verification_status: str = "ai_extracted",
     tags: list[str] | None = None,
+    commit: bool = True,
 ) -> Memory:
     """Store a memory, first checking for a near-duplicate to update instead."""
     if embedding is not None:
@@ -98,7 +99,8 @@ def create_memory(
             logger.info("memory merged into existing record %s", duplicate.id)
             _apply_update(session, duplicate, content=content, reason="merged_duplicate")
             duplicate.embedding = embedding
-            session.commit()
+            if commit:
+                session.commit()
             return duplicate
 
     memory = Memory(
@@ -127,7 +129,8 @@ def create_memory(
         )
     )
     _record_memory_embedding_job(session, memory)
-    session.commit()
+    if commit:
+        session.commit()
     return memory
 
 
