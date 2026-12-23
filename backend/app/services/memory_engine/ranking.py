@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.services.memory_engine.scoring import retrieval_score
 
@@ -40,7 +40,7 @@ def rank_memories(
     now: datetime | None = None,
 ) -> list[MemoryCandidate]:
     """Filter to usable memories, score them, and return the best `limit`."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     usable = [
         candidate
         for candidate in candidates
