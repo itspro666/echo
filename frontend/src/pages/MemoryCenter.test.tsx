@@ -246,10 +246,12 @@ function liveRegion(): HTMLElement {
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((settle) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((settle, fail) => {
     resolve = settle;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 function searchResult(id: string, content: string): Memory {
@@ -510,5 +512,147 @@ describe("Memory Center search error state", () => {
 
     expect(screen.queryByText(VISIBLE_ERROR)).toBeNull();
     expect(liveRegion().textContent).toBe("");
+  });
+});
+
+describe("Memory Center stale search responses", () => {
+  function searchInput(): HTMLElement {
+    return screen.getByRole("textbox", { name: "Search memories" });
+  }
+
+  function routeByQuery(promises: Record<string, Promise<Memory[]>>) {
+    post.mockImplementation((_path: string, body?: unknown) => {
+      const query = (body as { query?: string } | undefined)?.query ?? "";
+      return promises[query] ?? Promise.resolve([]);
+    });
+  }
+
+  it("ignores an older error that finishes after a newer success", async () => {
+    const older = deferred<Memory[]>();
+    const newer = deferred<Memory[]>();
+    routeByQuery({ aaa: older.promise, bbb: newer.promise });
+    renderPage();
+    await screen.findByText("I live in Delhi");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "aaa" } });
+    fireEvent.change(input, { target: { value: "bbb" } });
+
+    newer.resolve([searchResult("n1", "Newer result")]);
+    await waitFor(() => expect(screen.getByText("Newer result")).toBeTruthy());
+
+    older.reject(new Error("older failed"));
+    await waitFor(() => expect(input).toHaveProperty("value", "bbb"));
+
+    expect(screen.getByText("Newer result")).toBeTruthy();
+    expect(screen.queryByText("Unable to load memories. Please try again.")).toBeNull();
+    expect(liveRegion().textContent).toBe("1 memory found.");
+  });
+
+  it("keeps the newer error when an older success finishes afterwards", async () => {
+    const older = deferred<Memory[]>();
+    const newer = deferred<Memory[]>();
+    routeByQuery({ aaa: older.promise, bbb: newer.promise });
+    renderPage();
+    await screen.findByText("I live in Delhi");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "aaa" } });
+    fireEvent.change(input, { target: { value: "bbb" } });
+
+    newer.reject(new Error("newer failed"));
+    await waitFor(() =>
+      expect(screen.getByText("Unable to load memories. Please try again.")).toBeTruthy(),
+    );
+
+    older.resolve([searchResult("o1", "Stale older result")]);
+    await waitFor(() => expect(input).toHaveProperty("value", "bbb"));
+
+    expect(screen.queryByText("Stale older result")).toBeNull();
+    expect(screen.getByText("Unable to load memories. Please try again.")).toBeTruthy();
+    expect(liveRegion().textContent).toBe("Unable to load memories.");
+  });
+
+  it("ignores a pending response once the query is cleared", async () => {
+    get.mockImplementation(async (path: string) => {
+      if (path.includes("verification_status=disputed")) return [CURRENT, RELATED];
+      return [memory({ id: "kept", content: "Unfiltered memory", verification_status: "ai_extracted" })];
+    });
+    const pending = deferred<Memory[]>();
+    routeByQuery({ pending: pending.promise });
+    renderPage();
+    await screen.findByText("Unfiltered memory");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "pending" } });
+    fireEvent.change(input, { target: { value: "" } });
+
+    pending.resolve([searchResult("s1", "Late search result")]);
+    await waitFor(() => expect(screen.getByText("Unfiltered memory")).toBeTruthy());
+
+    expect(screen.queryByText("Late search result")).toBeNull();
+    expect(liveRegion().textContent).toBe("");
+  });
+
+  it("lets only the last of three out-of-order responses drive the list", async () => {
+    const first = deferred<Memory[]>();
+    const second = deferred<Memory[]>();
+    const third = deferred<Memory[]>();
+    routeByQuery({ aaa: first.promise, bbb: second.promise, ccc: third.promise });
+    renderPage();
+    await screen.findByText("I live in Delhi");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "aaa" } });
+    fireEvent.change(input, { target: { value: "bbb" } });
+    fireEvent.change(input, { target: { value: "ccc" } });
+
+    third.resolve([searchResult("c1", "Third result")]);
+    await waitFor(() => expect(screen.getByText("Third result")).toBeTruthy());
+
+    second.resolve([searchResult("b1", "Second result")]);
+    first.resolve([searchResult("a1", "First result"), searchResult("a2", "First result two")]);
+    await waitFor(() => expect(input).toHaveProperty("value", "ccc"));
+
+    expect(screen.getByText("Third result")).toBeTruthy();
+    expect(screen.queryByText("Second result")).toBeNull();
+    expect(screen.queryByText("First result")).toBeNull();
+    expect(liveRegion().textContent).toBe("1 memory found.");
+  });
+
+  it("does not update an unmounted page when a pending search lands", async () => {
+    const pending = deferred<Memory[]>();
+    routeByQuery({ leaving: pending.promise });
+    const view = renderPage();
+    await screen.findByText("I live in Delhi");
+
+    fireEvent.change(searchInput(), { target: { value: "leaving" } });
+    view.unmount();
+
+    pending.resolve([searchResult("s1", "Too late")]);
+    await waitFor(() => expect(screen.queryByText("Too late")).toBeNull());
+  });
+
+  it("keeps the newer results when an older response finishes last", async () => {
+    const java = deferred<Memory[]>();
+    const javascript = deferred<Memory[]>();
+    routeByQuery({ java: java.promise, javascript: javascript.promise });
+    renderPage();
+    await screen.findByText("I live in Delhi");
+    const input = searchInput();
+
+    fireEvent.change(input, { target: { value: "java" } });
+    fireEvent.change(input, { target: { value: "javascript" } });
+
+    javascript.resolve([searchResult("js-1", "JavaScript result")]);
+    await waitFor(() => expect(screen.getByText("JavaScript result")).toBeTruthy());
+
+    java.resolve([searchResult("j-1", "Java result"), searchResult("j-2", "Another Java result")]);
+    await waitFor(() => expect(input).toHaveProperty("value", "javascript"));
+
+    expect(screen.queryByText("Java result")).toBeNull();
+    expect(screen.queryByText("Another Java result")).toBeNull();
+    expect(screen.getByText("JavaScript result")).toBeTruthy();
+    expect(liveRegion().textContent).toBe("1 memory found.");
   });
 });

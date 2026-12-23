@@ -173,8 +173,14 @@ export default function MemoryCenter() {
             onChange={(event) => {
               const value = event.target.value;
               setQuery(value);
-              if (value.trim().length >= 2) search.mutate(value.trim());
-              else setAnnouncement("");
+              if (value.trim().length >= 2) {
+                search.mutate(value.trim());
+              } else {
+                // No new request will replace the pending one, so retire it: its
+                // result must not land against a query the user has left.
+                searchSeq.current += 1;
+                setAnnouncement("");
+              }
             }}
           />
         </div>
