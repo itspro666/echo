@@ -256,7 +256,6 @@ def test_inactive_memories_do_not_create_embedding_jobs(monkeypatch):
     session.execute.assert_not_called()
 
 
-
 def test_create_memory_can_join_a_larger_atomic_transaction(monkeypatch):
     session = RecordingSession()
     queue_events = []
