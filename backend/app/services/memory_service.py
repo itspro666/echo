@@ -305,26 +305,27 @@ def retrieve(
     semantic: list[tuple[Memory, float]] = []
     if query_embedding is not None:
         distance = Memory.embedding.cosine_distance(query_embedding)
-        rows = session.execute(
+        semantic_rows = session.execute(
             base.where(Memory.embedding.is_not(None))
             .add_columns(distance.label("distance"))
             .order_by(distance)
             .limit(limit * 4)
         ).all()
-        semantic = [(row[0], max(0.0, 1.0 - float(row[1]))) for row in rows]
+        semantic = [(row[0], max(0.0, 1.0 - float(row[1]))) for row in semantic_rows]
 
     lexical: list[Memory] = []
     if query_text.strip():
         ts_query = func.plainto_tsquery("english", query_text)
-        rows = session.scalars(
-            base.where(
-                or_(
-                    func.to_tsvector("english", Memory.content).op("@@")(ts_query),
-                    Memory.content.ilike(f"%{query_text.strip()[:60]}%"),
-                )
-            ).limit(limit * 4)
-        ).all()
-        lexical = list(rows)
+        lexical = list(
+            session.scalars(
+                base.where(
+                    or_(
+                        func.to_tsvector("english", Memory.content).op("@@")(ts_query),
+                        Memory.content.ilike(f"%{query_text.strip()[:60]}%"),
+                    )
+                ).limit(limit * 4)
+            ).all()
+        )
 
     merged: dict[uuid.UUID, MemoryCandidate] = {}
     for memory, similarity in semantic:
