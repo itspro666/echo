@@ -207,43 +207,16 @@ export default function MemoryCenter() {
           <div className="card text-sm text-ink-500">No unresolved conflicts.</div>
         )}
         {disputed.map((memory) => (
-          <article key={memory.id} className="card space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-sm">{memory.content}</p>
-                <p className="mt-1 text-xs text-ink-500">{memory.memory_type} · disputed</p>
-              </div>
-              <button className="btn-ghost" onClick={() => setHistoryId(memory.id)}>Source history</button>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                className="btn-ghost"
-                disabled={resolve.isPending || !memory.source_message_id && !memory.source_conversation_id}
-                title="Confirm this memory and its related disputed memory"
-                onClick={() => {
-                  const related = disputed.find((item) => item.id !== memory.id &&
-                    item.memory_type === memory.memory_type);
-                  if (related) resolve.mutate({
-                    memoryId: memory.id, relatedId: related.id, resolution: "keep_both",
-                  });
-                  else setNotice("The related memory was not found in the disputed list.");
-                }}
-              >Keep both</button>
-              <button
-                className="btn-ghost"
-                disabled={resolve.isPending}
-                title="Keep this memory and mark its related memory as superseded"
-                onClick={() => {
-                  const related = disputed.find((item) => item.id !== memory.id &&
-                    item.memory_type === memory.memory_type);
-                  if (related) resolve.mutate({
-                    memoryId: memory.id, relatedId: related.id, resolution: "supersede_related",
-                  });
-                  else setNotice("The related memory was not found in the disputed list.");
-                }}
-              >Keep this; supersede related</button>
-            </div>
-          </article>
+          <ConflictReviewCard
+            key={memory.id}
+            memory={memory}
+            disputed={disputed}
+            onHistory={() => setHistoryId(memory.id)}
+            onResolve={(relatedId, resolution) => resolve.mutate({
+              memoryId: memory.id, relatedId, resolution,
+            })}
+            pending={resolve.isPending}
+          />
         ))}
       </section>
 
@@ -273,5 +246,57 @@ export default function MemoryCenter() {
         </section>
       )}
     </div>
+  );
+}
+
+
+function ConflictReviewCard({
+  memory,
+  disputed,
+  onHistory,
+  onResolve,
+  pending,
+}: {
+  memory: Memory;
+  disputed: Memory[];
+  onHistory: () => void;
+  onResolve: (relatedId: string, resolution: "keep_both" | "supersede_related") => void;
+  pending: boolean;
+}) {
+  const { data: versions = [], isLoading } = useQuery({
+    queryKey: ["memory-versions", memory.id],
+    queryFn: () => api.get<MemoryVersion[]>(`/memories/${memory.id}/versions`),
+  });
+  const relatedId = [...versions].reverse().find((version) => version.related_memory_id)
+    ?.related_memory_id ?? null;
+  const related = disputed.find((item) => item.id === relatedId);
+
+  return (
+    <article className="card space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm">{memory.content}</p>
+          <p className="mt-1 text-xs text-ink-500">{memory.memory_type} · disputed</p>
+          {isLoading && <p className="mt-1 text-xs text-ink-500">Finding the linked memory...</p>}
+          {related && <p className="mt-2 text-sm"><span className="font-medium">Related memory:</span> {related.content}</p>}
+          {!isLoading && !related && (
+            <p className="mt-1 text-xs text-red-600">
+              The linked memory is not available in this list. No resolution action is offered.
+            </p>
+          )}
+        </div>
+        <button className="btn-ghost" onClick={onHistory}>Source history</button>
+      </div>
+      {related && (
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-ghost" disabled={pending}
+            onClick={() => onResolve(related.id, "keep_both")}>Keep both</button>
+          <button className="btn-ghost" disabled={pending}
+            onClick={() => onResolve(related.id, "supersede_related")}>
+            Keep this; supersede related
+          </button>
+        </div>
+      )}
+    </article>
   );
 }
