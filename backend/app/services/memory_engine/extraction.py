@@ -156,7 +156,7 @@ def build_extraction_messages(source_message: str) -> list[ChatMessage]:
 
 
 def _bounded_score(value: object, field_name: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, int | float):
         raise ProviderError("the extraction provider returned an invalid score")
     score = float(value)
     if not math.isfinite(score) or not 0.0 <= score <= 1.0:
