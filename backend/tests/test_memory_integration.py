@@ -125,16 +125,18 @@ def test_content_edit_appends_a_version_and_invalidates_the_vector(db_session, u
     assert versions[1].content == "Prefers concise written explanations"
 
 
-def test_deleted_memory_leaves_every_listing_but_keeps_its_history(db_session, user):
+def test_deleted_memory_leaves_ordinary_listings_but_the_owner_can_inspect_it(db_session, user):
     memory = store_memory(db_session, user=user, content="Lives in Delhi")
 
     memory_service.delete_memory(db_session, user_id=user.id, memory_id=memory.id)
 
     assert memory_service.list_memories(db_session, user_id=user.id, state="active") == []
-    # Soft delete is an audit trail, not a recycle bin: `list_memories` always
-    # excludes rows with `deleted_at`, so even an explicit `state="deleted"`
-    # returns nothing. Recorded here as the current contract.
-    assert memory_service.list_memories(db_session, user_id=user.id, state="deleted") == []
+    assert memory_service.list_memories(db_session, user_id=user.id, state=None) == []
+    # Soft delete keeps the row for its owner: an explicit request for deleted
+    # state returns it, and reading it does not restore anything.
+    inspected = memory_service.list_memories(db_session, user_id=user.id, state="deleted")
+    assert [record.id for record in inspected] == [memory.id]
+    assert inspected[0].state == "deleted"
 
     stored = db_session.get(Memory, memory.id)
     assert stored is not None
