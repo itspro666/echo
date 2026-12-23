@@ -89,7 +89,7 @@ class Memory(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 
 class MemoryVersion(Base, UUIDPrimaryKeyMixin):
-    """History of edits, so a memory is never silently rewritten."""
+    """A content revision or duplicate observation with its own source provenance."""
 
     __tablename__ = "memory_versions"
 
@@ -100,6 +100,12 @@ class MemoryVersion(Base, UUIDPrimaryKeyMixin):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     change_reason: Mapped[str] = mapped_column(String(120), nullable=False, default="update")
     changed_by: Mapped[str] = mapped_column(String(24), nullable=False, default="system")
+    source_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL"), nullable=True
+    )
+    source_conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     memory: Mapped["Memory"] = relationship(back_populates="versions")
@@ -122,7 +128,7 @@ class MemoryEntity(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 
 class MemoryRelationship(Base, UUIDPrimaryKeyMixin):
-    """A typed edge between two entities, scoped to one user."""
+    """A typed edge between two entities."""
 
     __tablename__ = "memory_relationships"
 
