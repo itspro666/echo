@@ -21,7 +21,13 @@ RETRYABLE = ("rate_limit", "timeout", "server_error", "overloaded")
 
 
 class OpenAIProvider:
-    """Chat completions with timeouts, retries and usage accounting."""
+    """Chat completions with timeouts, retries and usage accounting.
+
+    One client per call, closed when the call ends. Each request runs on its own
+    event loop — `asyncio.run` from a threadpool route, or the worker's loop —
+    and an HTTP client is bound to the loop that created it, so a shared client
+    would fail on the second request and leak sockets in the meantime.
+    """
 
     name = "openai"
 
@@ -48,61 +54,60 @@ class OpenAIProvider:
     async def generate_response(
         self, messages: list[ChatMessage], *, model: str | None = None, temperature: float = 0.7
     ) -> CompletionResult:
-        client = self._client()
         payload = [{"role": m.role, "content": m.content} for m in messages]
         last_error: Exception | None = None
-        for attempt in range(3):
-            try:
-                response = await client.chat.completions.create(
-                    model=model or self.model,
-                    messages=payload,
-                    temperature=temperature,
-                )
-                choice = response.choices[0]
-                usage = TokenUsage(
-                    prompt_tokens=getattr(response.usage, "prompt_tokens", 0) or 0,
-                    completion_tokens=getattr(response.usage, "completion_tokens", 0) or 0,
-                    total_tokens=getattr(response.usage, "total_tokens", 0) or 0,
-                )
-                self._usage = self._usage + usage
-                return CompletionResult(
-                    text=choice.message.content or "",
-                    model=response.model,
-                    usage=usage,
-                    finish_reason=choice.finish_reason,
-                )
-            except Exception as exc:  # noqa: BLE001 - mapped to ProviderError below
-                last_error = exc
-                if not self._is_retryable(exc) or attempt == 2:
-                    break
-                await asyncio.sleep(1.5 * (attempt + 1))
+        async with self._client() as client:
+            for attempt in range(3):
+                try:
+                    response = await client.chat.completions.create(
+                        model=model or self.model,
+                        messages=payload,
+                        temperature=temperature,
+                    )
+                    choice = response.choices[0]
+                    usage = TokenUsage(
+                        prompt_tokens=getattr(response.usage, "prompt_tokens", 0) or 0,
+                        completion_tokens=getattr(response.usage, "completion_tokens", 0) or 0,
+                        total_tokens=getattr(response.usage, "total_tokens", 0) or 0,
+                    )
+                    self._usage = self._usage + usage
+                    return CompletionResult(
+                        text=choice.message.content or "",
+                        model=response.model,
+                        usage=usage,
+                        finish_reason=choice.finish_reason,
+                    )
+                except Exception as exc:  # noqa: BLE001 - mapped to ProviderError below
+                    last_error = exc
+                    if not self._is_retryable(exc) or attempt == 2:
+                        break
+                    await asyncio.sleep(1.5 * (attempt + 1))
         logger.error("provider call failed: %s", type(last_error).__name__)
         raise ProviderError("the AI provider could not complete the request") from last_error
 
     async def stream_response(
         self, messages: list[ChatMessage], *, model: str | None = None, temperature: float = 0.7
     ) -> AsyncIterator[str]:
-        client = self._client()
         payload = [{"role": m.role, "content": m.content} for m in messages]
-        try:
-            stream = await client.chat.completions.create(
-                model=model or self.model,
-                messages=payload,
-                temperature=temperature,
-                stream=True,
-            )
-            async for chunk in stream:
-                delta = chunk.choices[0].delta.content if chunk.choices else None
-                if delta:
-                    yield delta
-        except Exception as exc:  # noqa: BLE001
-            logger.error("streaming failed: %s", type(exc).__name__)
-            raise ProviderError("the AI provider stream failed") from exc
+        async with self._client() as client:
+            try:
+                stream = await client.chat.completions.create(
+                    model=model or self.model,
+                    messages=payload,
+                    temperature=temperature,
+                    stream=True,
+                )
+                async for chunk in stream:
+                    delta = chunk.choices[0].delta.content if chunk.choices else None
+                    if delta:
+                        yield delta
+            except Exception as exc:  # noqa: BLE001
+                logger.error("streaming failed: %s", type(exc).__name__)
+                raise ProviderError("the AI provider stream failed") from exc
 
     async def generate_structured_output(
         self, messages: list[ChatMessage], schema: dict, *, model: str | None = None
     ) -> dict:
-        client = self._client()
         payload = [{"role": m.role, "content": m.content} for m in messages]
         schema_instruction = (
             "Return JSON that conforms to this schema exactly. Do not add fields.\n"
@@ -112,19 +117,20 @@ class OpenAIProvider:
             payload[0]["content"] += "\n\n" + schema_instruction
         else:
             payload.insert(0, {"role": "system", "content": schema_instruction})
-        try:
-            response = await client.chat.completions.create(
-                model=model or self.model,
-                messages=payload,
-                temperature=0.0,
-                response_format={"type": "json_object"},
-            )
-            raw = response.choices[0].message.content or "{}"
-            data = json.loads(raw)
-        except json.JSONDecodeError as exc:
-            raise ProviderError("the provider returned malformed JSON") from exc
-        except Exception as exc:  # noqa: BLE001
-            raise ProviderError("the AI provider could not produce structured output") from exc
+        async with self._client() as client:
+            try:
+                response = await client.chat.completions.create(
+                    model=model or self.model,
+                    messages=payload,
+                    temperature=0.0,
+                    response_format={"type": "json_object"},
+                )
+                raw = response.choices[0].message.content or "{}"
+                data = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                raise ProviderError("the provider returned malformed JSON") from exc
+            except Exception as exc:  # noqa: BLE001
+                raise ProviderError("the AI provider could not produce structured output") from exc
         return _validate_shape(data, schema)
 
     def get_token_usage(self) -> TokenUsage:
@@ -137,7 +143,10 @@ class OpenAIProvider:
 
 
 class OpenAIEmbeddingProvider:
-    """Embeddings with dimension validation."""
+    """Embeddings with dimension validation.
+
+    Same lifecycle as `OpenAIProvider`: a client per call, closed at the end.
+    """
 
     name = "openai"
 
@@ -166,11 +175,11 @@ class OpenAIEmbeddingProvider:
     async def generate_batch_embeddings(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
-        client = self._client()
-        try:
-            response = await client.embeddings.create(model=self.model, input=texts)
-        except Exception as exc:  # noqa: BLE001
-            raise ProviderError("the embedding provider failed") from exc
+        async with self._client() as client:
+            try:
+                response = await client.embeddings.create(model=self.model, input=texts)
+            except Exception as exc:  # noqa: BLE001
+                raise ProviderError("the embedding provider failed") from exc
         vectors = [item.embedding for item in response.data]
         for vector in vectors:
             if len(vector) != self.dimensions:

@@ -138,8 +138,16 @@ def test_openai_structured_request_includes_the_supplied_schema(monkeypatch):
             )
 
     class FakeAsyncOpenAI:
+        """Mirrors the SDK, which is used as an async context manager."""
+
         def __init__(self, **_kwargs):
             self.chat = SimpleNamespace(completions=FakeCompletions())
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_exc_info):
+            return None
 
     monkeypatch.setitem(
         sys.modules,
