@@ -2,12 +2,10 @@
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from re import compile as re_compile
 
 from app.services.memory_engine.scoring import retrieval_score
 
 
-_TOKEN_PATTERN = re_compile(r"[a-z0-9]+")
 _STOP_WORDS = {
     "a",
     "am",
@@ -68,10 +66,25 @@ _STOP_WORDS = {
     "you",
     "your",
 }
-_NEGATION_PATTERN = re.compile(
-    r"\b(?:not|never|no|cannot|can't|cant|don't|dont|doesn't|doesnt|"
-    r"isn't|isnt|won't|wont|without|neither|nor)\b"
-)
+_NEGATION_WORDS = {
+    "cannot",
+    "can't",
+    "cant",
+    "don't",
+    "dont",
+    "doesn't",
+    "doesnt",
+    "isn't",
+    "isnt",
+    "never",
+    "neither",
+    "no",
+    "nor",
+    "not",
+    "without",
+    "won't",
+    "wont",
+}
 
 
 @dataclass
@@ -145,8 +158,8 @@ def is_duplicate_content(left: str, right: str) -> bool:
     right_normalized = normalize_memory_text(right)
     if not left_normalized or not right_normalized:
         return False
-    if bool(_NEGATION_PATTERN.search(left.lower())) != bool(
-        _NEGATION_PATTERN.search(right.lower())
+    if bool(_NEGATION_WORDS.intersection(_tokens(left))) != bool(
+        _NEGATION_WORDS.intersection(_tokens(right))
     ):
         return False
     return left_normalized == right_normalized
@@ -159,12 +172,11 @@ def normalize_memory_text(content: str) -> str:
 
 def _tokens(content: str) -> list[str]:
     normalized = content.lower().replace("’", "'")
-    return [
-        token
-        for token in _TOKEN_PATTERN.findall(normalized)
-        if token not in _STOP_WORDS
-    ]
-
+    cleaned = "".join(
+        character if character.isalnum() or character == "'" else " "
+        for character in normalized
+    )
+    return [token for token in cleaned.split() if token not in _STOP_WORDS]
 
 def jaccard(left: str, right: str) -> float:
     """Token overlap between two strings, in [0, 1]."""
