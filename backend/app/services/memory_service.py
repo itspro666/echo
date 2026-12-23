@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.errors import NotFoundError
+from app.core.errors import ConflictError, NotFoundError
 from app.core.logging import get_logger
 from app.models.memory import Memory, MemoryAccessLog, MemoryVersion
 from app.models.system import BackgroundJob
@@ -223,6 +223,8 @@ def find_duplicate(
         Memory.user_id == user_id,
         Memory.memory_type == memory_type,
         Memory.state.in_(("active", "candidate")),
+        Memory.verification_status != "disputed",
+        Memory.superseded_by_memory_id.is_(None),
         Memory.deleted_at.is_(None),
     )
     candidates: dict[uuid.UUID, Memory] = {}
@@ -295,6 +297,8 @@ def retrieve(
     base = select(Memory).where(
         Memory.user_id == user_id,
         Memory.state == "active",
+        Memory.verification_status != "disputed",
+        Memory.superseded_by_memory_id.is_(None),
         Memory.deleted_at.is_(None),
     )
 
@@ -396,8 +400,12 @@ def _apply_update(session: Session, memory: Memory, *, content: str, reason: str
 def update_memory(
     session: Session, *, user_id: uuid.UUID, memory_id: uuid.UUID, changes: dict
 ) -> Memory:
-    """Apply user edits; a content change always writes a version."""
+    """Apply user edits; review states cannot be bypassed through a generic patch."""
     memory = get_memory(session, user_id=user_id, memory_id=memory_id)
+    if memory.state not in ("active", "candidate", "archived"):
+        raise ConflictError("superseded or deleted memories cannot be edited")
+    if memory.verification_status == "disputed":
+        raise ConflictError("resolve the memory conflict before editing this record")
     content_changed = False
     if "content" in changes and changes["content"]:
         content_changed = _apply_update(
@@ -418,9 +426,166 @@ def update_memory(
     return memory
 
 
+def _load_conflict_pair(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    memory_id: uuid.UUID,
+    related_memory_id: uuid.UUID,
+) -> tuple[Memory, Memory]:
+    """Lock and load two memories that belong to the same user."""
+    if memory_id == related_memory_id:
+        raise ConflictError("a memory cannot be reviewed against itself")
+
+    ids = sorted((memory_id, related_memory_id), key=str)
+    records = session.scalars(
+        select(Memory)
+        .where(Memory.user_id == user_id, Memory.id.in_(ids))
+        .order_by(Memory.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).all()
+    by_id = {record.id: record for record in records}
+    if len(by_id) != 2:
+        raise NotFoundError("memory not found")
+
+    memory = by_id[memory_id]
+    related = by_id[related_memory_id]
+    if memory.memory_type != related.memory_type:
+        raise ConflictError("only memories of the same type can be reviewed together")
+    for record in (memory, related):
+        if (
+            record.state not in ("active", "candidate")
+            or record.deleted_at is not None
+            or record.superseded_by_memory_id is not None
+        ):
+            raise ConflictError("only active, non-superseded memories can be reviewed")
+    return memory, related
+
+
+def _append_memory_review_event(
+    session: Session,
+    memory: Memory,
+    *,
+    reason: str,
+    related_memory_id: uuid.UUID,
+) -> None:
+    """Append an immutable review event without changing source content."""
+    next_version = 1 + max((version.version for version in memory.versions), default=0)
+    session.add(
+        MemoryVersion(
+            memory_id=memory.id,
+            version=next_version,
+            content=memory.content,
+            change_reason=reason,
+            changed_by="user",
+            source_message_id=memory.source_message_id,
+            source_conversation_id=memory.source_conversation_id,
+            related_memory_id=related_memory_id,
+            created_at=datetime.now(UTC),
+        )
+    )
+
+
+def flag_memory_conflict(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    memory_id: uuid.UUID,
+    related_memory_id: uuid.UUID,
+) -> tuple[Memory, Memory]:
+    """Mark a user-selected pair as disputed and keep both records intact."""
+    memory, related = _load_conflict_pair(
+        session,
+        user_id=user_id,
+        memory_id=memory_id,
+        related_memory_id=related_memory_id,
+    )
+    if (
+        memory.verification_status == "disputed"
+        and related.verification_status == "disputed"
+    ):
+        return memory, related
+
+    for record, other in ((memory, related), (related, memory)):
+        if record.verification_status != "disputed":
+            record.verification_status = "disputed"
+            record.confidence_score = min(record.confidence_score, 0.2)
+            _append_memory_review_event(
+                session,
+                record,
+                reason="conflict_flagged",
+                related_memory_id=other.id,
+            )
+    session.commit()
+    return memory, related
+
+
+def resolve_memory_conflict(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    memory_id: uuid.UUID,
+    related_memory_id: uuid.UUID,
+    resolution: str,
+) -> tuple[Memory, Memory]:
+    """Resolve a disputed pair only after an explicit user-selected decision.
+
+    The URL memory is the record the user elects to keep. For
+    `supersede_related`, the related record becomes superseded by it.
+    """
+    if resolution not in ("keep_both", "supersede_related"):
+        raise ConflictError("unsupported memory conflict resolution")
+
+    memory, related = _load_conflict_pair(
+        session,
+        user_id=user_id,
+        memory_id=memory_id,
+        related_memory_id=related_memory_id,
+    )
+    if (
+        memory.verification_status != "disputed"
+        or related.verification_status != "disputed"
+    ):
+        raise ConflictError("both memories must be disputed before resolution")
+
+    memory.verification_status = "user_confirmed"
+    memory.confidence_score = 1.0
+    memory.state = "active"
+    if resolution == "keep_both":
+        related.verification_status = "user_confirmed"
+        related.confidence_score = 1.0
+        related.state = "active"
+        reason = "conflict_kept_both"
+    else:
+        related.state = "superseded"
+        related.superseded_by_memory_id = memory.id
+        related.embedding = None
+        reason = "conflict_superseded"
+
+    _append_memory_review_event(
+        session,
+        memory,
+        reason="conflict_resolution_confirmed",
+        related_memory_id=related.id,
+    )
+    _append_memory_review_event(
+        session,
+        related,
+        reason=reason,
+        related_memory_id=memory.id,
+    )
+    session.commit()
+    return memory, related
+
+
 def confirm_memory(session: Session, *, user_id: uuid.UUID, memory_id: uuid.UUID) -> Memory:
-    """The user asserts a memory is true: raise confidence, mark confirmed."""
+    """The user asserts a non-disputed memory is true."""
     memory = get_memory(session, user_id=user_id, memory_id=memory_id)
+    if memory.verification_status == "disputed":
+        raise ConflictError("resolve the related memory conflict instead of confirming one record")
+    if memory.state not in ("active", "candidate"):
+        raise ConflictError("only active or candidate memories can be confirmed")
     memory.verification_status = "user_confirmed"
     memory.confidence_score = 1.0
     memory.state = "active"
