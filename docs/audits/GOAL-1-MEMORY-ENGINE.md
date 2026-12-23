@@ -35,15 +35,33 @@ The result is independently validated before persistence: exact response fields,
 **Remaining limitations:** The deterministic classifier remains a narrow eligibility gate, so messages outside its first-person patterns can still be missed. Extraction precision has not yet been measured against a labelled dataset. PR #12 adds exact ordered-token deduplication across messages; semantic paraphrase consolidation, temporal supersession, and contradiction-aware updates remain open.
 
 **Verification:** Added structured-output validation, provider request, prompt-safety, provenance, tenant-isolation, consent, source-edit, dispatch, and atomic-write tests. The latest CI run failed in repository-wide Ruff (99 findings) and the frontend `setup-node` step could not resolve `frontend/package-lock.json`; the filtered Ruff output contained no findings in the files changed by PR #10. Migration and pytest steps were skipped, and tests were not run locally. No automated test or migration pass is claimed.
-### P1 — Consolidation task does not consolidate memories
+### Partially resolved in PR #14 — User-reviewed conflict and supersession workflow
 
-**Evidence:** `backend/app/workers/tasks.py`, `consolidate_memories`.
+**Evidence:** `backend/app/services/memory_service.py`,
+`backend/app/api/v1/routes/memories.py`, `backend/app/models/memory.py`,
+and `backend/app/workers/tasks.py`.
 
-The task currently archives expired active memories. It does not merge duplicates, detect contradictions, summarize related records, or preserve a supersession relationship, despite its docstring and the roadmap describing those capabilities.
+The scheduled `consolidate_memories` task only archives expired records; its
+docstring now accurately describes retention archival rather than claiming to
+merge duplicates.
 
-**Impact:** Duplicate and conflicting memories can accumulate and remain independently retrievable.
+**Implemented in PR #14:** An authenticated user can select two same-type,
+same-owner memories and flag the pair as disputed. Both records remain intact,
+receive source-bearing version events linked to the other memory, and are
+excluded from retrieval until reviewed. The user can explicitly keep both as
+confirmed or supersede the related record with the memory selected as current.
+The old record retains its content and source provenance, and stores an explicit
+`superseded_by_memory_id` link. Generic patch/confirm paths cannot bypass this
+workflow. An owner-scoped version-history endpoint exposes the review events.
 
-**Recommended correction:** Rename/document the current retention operation accurately, then implement consolidation as a separate reviewed operation with provenance-preserving merge and explicit conflict handling. Do not automatically discard contradictory history.
+**Remaining limitation:** The backend does not automatically detect or suggest
+contradictions or semantic paraphrases, and the frontend does not yet expose
+the review controls. Users must identify the pair themselves and invoke the
+authenticated review endpoints.
+
+**Recommended next step:** Add the Memory Center review experience, including
+pair selection, source/version inspection, and explicit keep-both or
+supersession confirmation. Do not silently merge or delete conflicting facts.
 
 ### Resolved in PR #6 — Memory edits invalidate stale embeddings
 
@@ -106,6 +124,7 @@ The suite now includes focused creation/retrieval deduplication, provenance-obse
 - [x] Persist embedding jobs transactionally and recover broker/worker failures through a durable outbox, dispatcher leases, and retry backoff — [PR #8](https://github.com/itspro666/echo/pull/8), merged as `d89ad728f40827f09cd86ec278347384372f5c45`.
 - [x] Replace raw-message capture with schema-validated provider extraction, source-message provenance, consent checks, and durable retries — [PR #10](https://github.com/itspro666/echo/pull/10), merged as `9077f3c4aa56bcfe6ebd8a3530f4ec00b01a899e`.
 - [x] Apply provenance-safe ordered-token duplicate handling at creation and retrieval, including no-embedding creation, while preserving source-linked observations — [PR #12](https://github.com/itspro666/echo/pull/12), merged as `eadf78825f86a407658bc1691a67c2dd43ac09cc`.
+- [x] Add user-reviewed conflict flagging, keep-both confirmation, explicit supersession links, and source-preserving version history — [PR #14](https://github.com/itspro666/echo/pull/14), merged as `cf2f9790fa995e22f3fef1c1ed22300f22840a4e`.
 
-**Validation note:** PR #12 CI run `51252675638` reported 93 repository-wide Ruff findings, with no findings in files changed by PR #12. The frontend `setup-node` step could not resolve `frontend/package-lock.json`. The lint gate skipped migration and pytest. A local test run was unavailable because this environment could not resolve `github.com`; no automated test or migration pass is claimed.
+**Validation note:** PR #14 CI run `51259640766` reported 78 repository-wide Ruff findings, with no findings in files changed by PR #14. The frontend `setup-node` step could not resolve `frontend/package-lock.json`. The lint gate skipped migration and pytest. A local test run was unavailable because this environment could not resolve `github.com`; no automated test or migration pass is claimed.
 - [ ] Goal 1 product acceptance criteria remain open.
