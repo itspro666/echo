@@ -15,7 +15,7 @@ schema change; nothing is altered by hand.
 | `conversations` | chat threads | `user_id` |
 | `messages` | turns, with token counts and JSONB metadata | `conversation_id`, `user_id` |
 | `memories` | the durable facts, with vector embedding | `user_id`, `source_message_id` |
-| `memory_versions` | every content change, with reason and actor | `memory_id` |
+| `memory_versions` | content revisions and duplicate-source observations, with reason, actor and source provenance | `memory_id`, optional `source_message_id` and `source_conversation_id` |
 | `memory_entities` | people, projects, topics | `user_id` |
 | `memory_relationships` | typed edges between entities | `source_entity_id`, `target_entity_id` |
 | `memory_access_logs` | why a memory was retrieved | `memory_id`, `message_id` |
