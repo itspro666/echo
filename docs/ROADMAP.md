@@ -28,7 +28,7 @@
 | Gap | Why it is open | What it needs |
 |---|---|---|
 | Extraction precision evaluation | The provider pipeline is implemented, but its precision has not been measured against labelled conversations | Curated labelled conversation set, precision/recall review, and thresholds before broader automatic use |
-| Conflict suggestions and frontend review experience | The backend now supports user-selected conflict pairs, explicit keep-both or supersede decisions, source-preserving version events and supersession links; it deliberately does not infer conflicts | Add Memory Center controls to select and review pairs, show source history, and present explicit resolution confirmation; consider assisted suggestions only after evaluation |
+| Assisted conflict suggestions | User-selected conflict pairs, explicit keep-both or supersede decisions, source-preserving version events, supersession links and the Memory Center review UI are implemented; ECHO deliberately does not infer conflicts on its own | Only pursue after extraction precision is measured; suggestions must stay advisory and user-confirmed |
 | Memory timeline view | Data supports it; UI is not built | Frontend work |
 | Tool framework | Specified in section 10, not implemented | Tool registry, schemas, confirmation UI |
 | Billing | Schema exists | A payment provider and webhooks |
@@ -37,9 +37,8 @@
 
 ## Next three things, in order
 
-1. Add Memory Center controls for selecting disputed memories, inspecting their
-   source/version history, and explicitly choosing keep-both or supersession.
-2. Add database-backed lifecycle and cross-user integration tests for conflict
+1. Add database-backed lifecycle and cross-user integration tests for conflict
    flagging, pair resolution, supersession links, version history and retrieval.
-3. Measure provider-assisted extraction precision against a labelled set of
+2. Measure provider-assisted extraction precision against a labelled set of
    conversations before broadening automatic memory promotion.
+3. Build the memory timeline view over the existing version and access data.
