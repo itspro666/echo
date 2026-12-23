@@ -55,15 +55,15 @@ When a user changes memory content, the service updates the text and writes a ve
 
 **Resolution in PR #6:** Content edits clear the stale embedding and enqueue a user-scoped job through the durable lifecycle. Workers verify that source content is unchanged before saving a vector, so an old result cannot overwrite a newer edit.
 
-### P2 — Near-duplicate ranking helper is not used by retrieval
+### Resolved in PR #12 — Creation and retrieval use provenance-safe duplicate handling
 
 **Evidence:** `backend/app/services/memory_engine/ranking.py`, `deduplicate`; `backend/app/services/memory_service.py`, `retrieve`.
 
-A token-Jaccard deduplication helper exists, but `retrieve` merges semantic and lexical results by primary key only and never calls the helper. The current SQL duplicate check only runs during creation when an embedding is supplied.
+Before PR #12, creation-time duplicate lookup depended on an available embedding, while retrieval merged semantic and lexical results by primary key and did not invoke deduplication.
 
-**Impact:** Semantically or textually duplicate memories may still appear together in retrieved context, especially when embeddings are unavailable.
+**Resolution in PR #12:** Creation always runs a user-scoped lexical candidate lookup, including when no embedding is available. Vector results may broaden the candidate shortlist but cannot override the shared duplicate test. Creation and retrieval use the same rule: same memory type and identical ordered words after lowercasing and punctuation normalization. Word order, numbers, acronyms, prepositions, and other words are retained.
 
-**Recommended correction:** Define a deterministic deduplication policy for retrieval and creation, preserve the strongest/provenance-rich candidate, and test both embedding and no-embedding paths. Avoid merging contradictions as duplicates.
+When a duplicate is observed with source provenance, the canonical memory text remains unchanged and a `MemoryVersion` observation stores its own `source_message_id` and `source_conversation_id`. Duplicate observations are idempotent per source. Retrieval suppresses exact duplicates from returned context only; it does not delete stored rows. Semantic paraphrases, changed facts, and contradictions remain separate pending a reviewed consolidation and supersession policy.
 
 ### P2 — Memory taxonomy validation is not enforced in the persistence service
 
