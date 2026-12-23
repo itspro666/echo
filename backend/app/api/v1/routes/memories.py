@@ -1,5 +1,7 @@
 """Memory Center: inspect, search, edit, confirm and delete memories."""
 
+# ruff: noqa: B008  # FastAPI dependencies are intentionally declared with Depends defaults.
+
 import uuid
 
 from fastapi import APIRouter, Depends, Query
