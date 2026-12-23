@@ -22,16 +22,19 @@ The worker calls `get_memory(session, user_id=None, ...)`, but `get_memory` alwa
 
 **Recommended correction:** Make the worker task receive both the memory ID and owning user ID, validate both, and use the existing user-scoped lookup. Update every enqueue/call site and add a regression test proving a mismatched user cannot embed another user's memory. Do not weaken the service lookup to allow unscoped reads.
 
-### P1 — Model-assisted extraction task is a placeholder; current chat path stores raw messages
+### Resolved in PR #10 — Provider-assisted memory extraction
 
-**Evidence:** `backend/app/workers/tasks.py`, `extract_memories`; `backend/app/services/chat_service.py`, `complete_turn`; `backend/app/services/memory_engine/extraction.py`.
+**Original evidence:** `backend/app/workers/tasks.py`, `extract_memories`; `backend/app/services/chat_service.py`, `complete_turn`; `backend/app/services/memory_engine/extraction.py`.
 
-The `extract_memories` Celery task returns `awaiting_provider` or `queued` but does not call a provider, parse structured output, or persist extracted memories. The active `complete_turn` path instead runs a local regex classifier and stores the original user message as the memory content.
+The original placeholder returned `awaiting_provider` or `queued` without extracting memories. The chat completion path used the local regex classifier and stored the raw user message as memory content.
 
-**Impact:** The implementation is a heuristic candidate detector, not the provider-assisted extraction pipeline described in the specification. It can store verbose raw statements, miss facts expressed in other forms, and overgeneralize first-person statements.
+**Implemented in PR #10:** Chat now records an owner-scoped `memory_extraction` outbox job in the same transaction as the assistant reply. A separate Celery Beat dispatcher publishes extraction work to the memory queue and uses the existing outbox lease/retry behavior. The worker calls the configured provider's structured-output interface, and the OpenAI adapter now includes the requested schema in its request.
 
-**Recommended correction:** Keep the deterministic classifier as a cheap eligibility gate, but make the extraction task perform schema-validated provider extraction, preserve source message/conversation provenance, enforce user ownership and consent, and fail safely when the provider is unavailable. Add labelled extraction tests before enabling automatic promotion.
+The result is independently validated before persistence: exact response fields, supported memory type, bounded importance/confidence, tag limits, at most five records, and a case-sensitive evidence substring that must appear in the original user message. The extraction prompt treats the source as untrusted data and rejects instruction-following and unsupported inference. The worker re-checks the authenticated owner, conversation, source message, and memory consent both before and after the provider call. Source-message and consent rows are locked during the final write. Extracted memories retain `source_message_id` and `source_conversation_id`; the memory rows, version rows, embedding outbox jobs, and extraction-job completion are committed together.
 
+**Remaining limitations:** The deterministic classifier remains a narrow eligibility gate, so messages outside its first-person patterns can still be missed. Extraction precision has not yet been measured against a labelled dataset. Cross-message semantic deduplication and contradiction-aware updates are also still open; this PR only deduplicates repeated candidates from the same source message.
+
+**Verification:** Added structured-output validation, provider request, prompt-safety, provenance, tenant-isolation, consent, source-edit, dispatch, and atomic-write tests. The latest CI run failed in repository-wide Ruff (99 findings) and the frontend `setup-node` step could not resolve `frontend/package-lock.json`; the filtered Ruff output contained no findings in the files changed by PR #10. Migration and pytest steps were skipped, and tests were not run locally. No automated test or migration pass is claimed.
 ### P1 — Consolidation task does not consolidate memories
 
 **Evidence:** `backend/app/workers/tasks.py`, `consolidate_memories`.
@@ -104,6 +107,7 @@ The memory-engine tests cover scoring, pure ranking, dedup helper behavior, and 
 - [x] Require owner-scoped memory embedding jobs and reject mismatched owners — [PR #4](https://github.com/itspro666/echo/pull/4), merged as `c67816262d32eaf9b1f3a0bf255bf148d761cd5c`.
 - [x] Queue embeddings on memory creation/content edits, invalidate stale vectors, and discard stale worker results — [PR #6](https://github.com/itspro666/echo/pull/6), merged as `730f246769382fd4ad0b80873b112c5397f4947c`.
 - [x] Persist embedding jobs transactionally and recover broker/worker failures through a durable outbox, dispatcher leases, and retry backoff — [PR #8](https://github.com/itspro666/echo/pull/8), merged as `d89ad728f40827f09cd86ec278347384372f5c45`.
+- [x] Replace raw-message capture with schema-validated provider extraction, source-message provenance, consent checks, and durable retries — [PR #10](https://github.com/itspro666/echo/pull/10), merged as `9077f3c4aa56bcfe6ebd8a3530f4ec00b01a899e`.
 
-**Validation note:** The latest GitHub Actions run for PR #8 failed in the repository-wide Ruff step (104 findings); the logged findings did not include the changed outbox files. The frontend job also failed in `setup-node` because `frontend/package-lock.json` could not be resolved. Migration and pytest steps were skipped, and tests were not run locally in this environment. No automated test or migration pass is claimed. The durable outbox now persists jobs in the same database transaction as the memory change; Redis publish failures and abandoned worker/dispatch leases are rescheduled from the database with backoff.
+**Validation note:** PR #8 introduced the durable embedding outbox. PR #10 added provider-assisted extraction. For PR #10, GitHub Actions failed in repository-wide Ruff (99 findings) and frontend `setup-node` could not resolve `frontend/package-lock.json`; the filtered Ruff output contained no findings in this task's changed files. Migration and pytest steps were skipped, and tests were not run locally in this environment. No automated test or migration pass is claimed.
 - [ ] Goal 1 product acceptance criteria remain open.
