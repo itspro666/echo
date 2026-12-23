@@ -133,7 +133,6 @@ def test_embedding_retry_delay_is_exponential_and_capped():
     assert tasks._embedding_retry_delay(20) == timedelta(hours=1)
 
 
-
 def test_reschedule_persists_retry_window_and_preserves_dedupe_key():
     job = make_job()
     job.status = "processing"
