@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23  
 **Branch:** `docs/goal1-memory-engine-audit`  
-**Scope:** Read-only audit of the existing memory lifecycle, extraction, retrieval, background tasks, and relevant tests. No application code or database schema was changed in this task.
+**Scope:** Baseline audit of the memory lifecycle, extraction, retrieval, background tasks, and relevant tests. Subsequent implementation changes are recorded under their merged PRs below.
 
 ## Executive summary
 
@@ -12,15 +12,15 @@ This is an audit, not a claim that Goal 1 is complete.
 
 ## Findings
 
-### P0 — Background embedding task cannot load a memory with its current lookup
+### Resolved in PR #4 — Owner-scoped embedding worker lookup
 
-**Evidence:** `backend/app/workers/tasks.py`, `embed_memory`; `backend/app/services/memory_service.py`, `get_memory`.
+**Original evidence:** `backend/app/workers/tasks.py`, `embed_memory`; `backend/app/services/memory_service.py`, `get_memory`.
 
 The worker calls `get_memory(session, user_id=None, ...)`, but `get_memory` always filters by both `Memory.id` and `Memory.user_id`. A memory row has a non-null user ID, so this lookup cannot match a normal memory. The worker catches the resulting exception and retries it.
 
-**Impact:** If this task is invoked, embedding work will fail rather than process the memory. The task currently accepts only a memory ID, so the correct ownership context is not carried into the lookup.
+**Original impact:** If this task is invoked, embedding work will fail rather than process the memory. The task currently accepts only a memory ID, so the correct ownership context is not carried into the lookup.
 
-**Recommended correction:** Make the worker task receive both the memory ID and owning user ID, validate both, and use the existing user-scoped lookup. Update every enqueue/call site and add a regression test proving a mismatched user cannot embed another user's memory. Do not weaken the service lookup to allow unscoped reads.
+**Resolution in PR #4:** Embedding jobs now carry both the memory ID and owner ID. The worker validates both and uses the existing user-scoped lookup; mismatched owners are rejected. The service lookup remains owner-scoped.
 
 ### Resolved in PR #10 — Provider-assisted memory extraction
 
@@ -32,7 +32,7 @@ The original placeholder returned `awaiting_provider` or `queued` without extrac
 
 The result is independently validated before persistence: exact response fields, supported memory type, bounded importance/confidence, tag limits, at most five records, and a case-sensitive evidence substring that must appear in the original user message. The extraction prompt treats the source as untrusted data and rejects instruction-following and unsupported inference. The worker re-checks the authenticated owner, conversation, source message, and memory consent both before and after the provider call. Source-message and consent rows are locked during the final write. Extracted memories retain `source_message_id` and `source_conversation_id`; the memory rows, version rows, embedding outbox jobs, and extraction-job completion are committed together.
 
-**Remaining limitations:** The deterministic classifier remains a narrow eligibility gate, so messages outside its first-person patterns can still be missed. Extraction precision has not yet been measured against a labelled dataset. Cross-message semantic deduplication and contradiction-aware updates are also still open; this PR only deduplicates repeated candidates from the same source message.
+**Remaining limitations:** The deterministic classifier remains a narrow eligibility gate, so messages outside its first-person patterns can still be missed. Extraction precision has not yet been measured against a labelled dataset. PR #12 adds exact ordered-token deduplication across messages; semantic paraphrase consolidation, temporal supersession, and contradiction-aware updates remain open.
 
 **Verification:** Added structured-output validation, provider request, prompt-safety, provenance, tenant-isolation, consent, source-edit, dispatch, and atomic-write tests. The latest CI run failed in repository-wide Ruff (99 findings) and the frontend `setup-node` step could not resolve `frontend/package-lock.json`; the filtered Ruff output contained no findings in the files changed by PR #10. Migration and pytest steps were skipped, and tests were not run locally. No automated test or migration pass is claimed.
 ### P1 — Consolidation task does not consolidate memories
@@ -45,25 +45,25 @@ The task currently archives expired active memories. It does not merge duplicate
 
 **Recommended correction:** Rename/document the current retention operation accurately, then implement consolidation as a separate reviewed operation with provenance-preserving merge and explicit conflict handling. Do not automatically discard contradictory history.
 
-### P1 — Memory content edits can leave stale embeddings
+### Resolved in PR #6 — Memory edits invalidate stale embeddings
 
-**Evidence:** `backend/app/services/memory_service.py`, `update_memory` and `_apply_update`.
+**Original evidence:** `backend/app/services/memory_service.py`, `update_memory` and `_apply_update`.
 
 When a user changes memory content, the service updates the text and writes a version row, but it does not invalidate or regenerate the existing embedding. The vector can therefore describe the previous content while lexical search uses the new content.
 
-**Impact:** Hybrid retrieval can rank a changed memory based on semantically stale vector data.
+**Original impact:** Hybrid retrieval can rank a changed memory based on semantically stale vector data.
 
-**Recommended correction:** On content edits, clear the embedding and enqueue a user-scoped re-embedding task (or regenerate it through a reliable transactional/outbox flow). Track embedding state/model metadata so failed jobs are observable and retryable.
+**Resolution in PR #6:** Content edits clear the stale embedding and enqueue a user-scoped job through the durable lifecycle. Workers verify that source content is unchanged before saving a vector, so an old result cannot overwrite a newer edit.
 
-### P2 — Near-duplicate ranking helper is not used by retrieval
+### Resolved in PR #12 — Creation and retrieval use provenance-safe duplicate handling
 
 **Evidence:** `backend/app/services/memory_engine/ranking.py`, `deduplicate`; `backend/app/services/memory_service.py`, `retrieve`.
 
-A token-Jaccard deduplication helper exists, but `retrieve` merges semantic and lexical results by primary key only and never calls the helper. The current SQL duplicate check only runs during creation when an embedding is supplied.
+Before PR #12, creation-time duplicate lookup depended on an available embedding, while retrieval merged semantic and lexical results by primary key and did not invoke deduplication.
 
-**Impact:** Semantically or textually duplicate memories may still appear together in retrieved context, especially when embeddings are unavailable.
+**Resolution in PR #12:** Creation always runs a user-scoped lexical candidate lookup, including when no embedding is available. Vector results may broaden the candidate shortlist but cannot override the shared duplicate test. Creation and retrieval use the same rule: same memory type and identical ordered words after lowercasing and punctuation normalization. Word order, numbers, acronyms, prepositions, and other words are retained.
 
-**Recommended correction:** Define a deterministic deduplication policy for retrieval and creation, preserve the strongest/provenance-rich candidate, and test both embedding and no-embedding paths. Avoid merging contradictions as duplicates.
+When a duplicate is observed with source provenance, the canonical memory text remains unchanged and a `MemoryVersion` observation stores its own `source_message_id` and `source_conversation_id`. Duplicate observations are idempotent per source. Retrieval suppresses exact duplicates from returned context only; it does not delete stored rows. Semantic paraphrases, changed facts, and contradictions remain separate pending a reviewed consolidation and supersession policy.
 
 ### P2 — Memory taxonomy validation is not enforced in the persistence service
 
@@ -79,7 +79,7 @@ The model documents that allowed memory types are validated in the service layer
 
 **Evidence:** `backend/tests/test_memory_engine.py`; `backend/tests/test_security.py`.
 
-The memory-engine tests cover scoring, pure ranking, dedup helper behavior, and regex classification. They do not exercise database-backed create/update/version/delete flows, worker ownership, stale embedding invalidation, retrieval deduplication, or cross-user memory access. The security test file focuses on password and token behavior.
+The suite now includes focused creation/retrieval deduplication, provenance-observation, extraction-worker, and embedding-outbox regression tests. However, it still lacks a comprehensive database-backed lifecycle suite covering create/update/version/delete transactions and negative cross-user cases; the security test file continues to focus mainly on password and token behavior.
 
 **Impact:** The most important memory lifecycle and tenant isolation guarantees are not currently protected by regression tests.
 
@@ -87,19 +87,16 @@ The memory-engine tests cover scoring, pure ranking, dedup helper behavior, and 
 
 ## Recommended implementation order
 
-1. Fix worker ownership context and add a regression test. Keep all memory reads user-scoped.
-2. Invalidate/rebuild embeddings after content changes, with retryable task state.
-3. Add lifecycle and cross-user integration tests around create, update, confirm, archive, and delete.
-4. Make creation-time and retrieval-time deduplication consistent without erasing conflicts.
-5. Replace the extraction placeholder with the provider-assisted structured extraction pipeline, retaining the deterministic eligibility gate.
-6. Implement reviewed consolidation and contradiction handling after provenance/version semantics are tested.
+1. Implement reviewed consolidation and contradiction handling with explicit supersession states, source-preserving history, and confirmation for ambiguous updates. Never silently overwrite or delete conflicting memories.
+2. Measure provider-assisted extraction precision and recall against a labelled conversation set before broadening automatic promotion.
+3. Add database-backed lifecycle and cross-user integration tests for create, duplicate observation, update, confirm, archive, delete, and retrieval.
 
 ## Verification performed
 
 - Inspected the current `main` versions of the memory model, schemas, service, extraction and ranking modules, chat service, memory API routes, Celery tasks/configuration, and memory-related tests.
 - Cross-checked the findings against `AGENTS.md`, `docs/SPEC.md`, `docs/DATABASE.md`, and `docs/ROADMAP.md`.
-- No application code, migrations, or database were changed.
-- No automated tests or application build were run for this read-only documentation audit.
+- The original audit was read-only; subsequent code changes are recorded by PR number in the status list below.
+- No automated tests or application build were run as part of the original read-only audit.
 
 ## Status
 
@@ -108,6 +105,7 @@ The memory-engine tests cover scoring, pure ranking, dedup helper behavior, and 
 - [x] Queue embeddings on memory creation/content edits, invalidate stale vectors, and discard stale worker results — [PR #6](https://github.com/itspro666/echo/pull/6), merged as `730f246769382fd4ad0b80873b112c5397f4947c`.
 - [x] Persist embedding jobs transactionally and recover broker/worker failures through a durable outbox, dispatcher leases, and retry backoff — [PR #8](https://github.com/itspro666/echo/pull/8), merged as `d89ad728f40827f09cd86ec278347384372f5c45`.
 - [x] Replace raw-message capture with schema-validated provider extraction, source-message provenance, consent checks, and durable retries — [PR #10](https://github.com/itspro666/echo/pull/10), merged as `9077f3c4aa56bcfe6ebd8a3530f4ec00b01a899e`.
+- [x] Apply provenance-safe ordered-token duplicate handling at creation and retrieval, including no-embedding creation, while preserving source-linked observations — [PR #12](https://github.com/itspro666/echo/pull/12), merged as `eadf78825f86a407658bc1691a67c2dd43ac09cc`.
 
-**Validation note:** PR #8 introduced the durable embedding outbox. PR #10 added provider-assisted extraction. For PR #10, GitHub Actions failed in repository-wide Ruff (99 findings) and frontend `setup-node` could not resolve `frontend/package-lock.json`; the filtered Ruff output contained no findings in this task's changed files. Migration and pytest steps were skipped, and tests were not run locally in this environment. No automated test or migration pass is claimed.
+**Validation note:** PR #12 CI run `51252675638` reported 93 repository-wide Ruff findings, with no findings in files changed by PR #12. The frontend `setup-node` step could not resolve `frontend/package-lock.json`. The lint gate skipped migration and pytest. A local test run was unavailable because this environment could not resolve `github.com`; no automated test or migration pass is claimed.
 - [ ] Goal 1 product acceptance criteria remain open.

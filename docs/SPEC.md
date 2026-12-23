@@ -564,15 +564,29 @@ Never present an uncertain interpretation as a confirmed fact.
 
 7.3 Memory deduplication
 
-Before creating a new memory:
+Creation and retrieval must apply the same user-scoped duplicate policy, including
+when an embedding is unavailable.
 
-1. Search for similar existing memories.
-2. Compare semantic similarity.
-3. Check whether the new information updates an existing fact.
-4. Detect contradictions.
-5. Decide whether to create, update, merge or flag for confirmation.
+1. Search existing active/candidate memories for the same user and memory type.
+   Always perform lexical candidate lookup. A vector search may broaden the
+   candidate shortlist but must not override the duplicate test.
+2. Normalize text by lowercasing and replacing punctuation with token boundaries.
+   Preserve every word, number, acronym, preposition and the original word order.
+3. Automatically treat two records as duplicates only when their normalized
+   ordered token sequences are identical and their memory types match. Do not
+   use approximate semantic similarity, stemming, stop-word removal or token
+   reordering to collapse facts.
+4. When a duplicate observation has source provenance, keep the canonical memory
+   unchanged and append a version/observation containing its own source message
+   and conversation references. Repeated observations from the same source must
+   be idempotent.
+5. During retrieval, suppress exact duplicate candidates of the same type from
+   the returned context, but retain the underlying records and their provenance.
 
-Do not delete conflicting historical information automatically.
+Do not automatically merge semantic paraphrases, changed values, temporal
+updates or contradictions. Keep those records independently auditable until a
+reviewed consolidation policy can decide whether to supersede, relate, or flag
+them for user confirmation. Never silently delete conflicting history.
 
 For example:
 
@@ -580,7 +594,9 @@ Old memory: User lives in Delhi.
 
 New memory: User moved to Bengaluru.
 
-Update the current location while retaining historical context if appropriate.
+These are not token-equivalent duplicates. Retain both source-backed facts until
+a reviewed update/supersession operation explicitly establishes the current
+location while preserving the historical record.
 
 7.4 Embedding generation
 

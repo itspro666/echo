@@ -106,6 +106,7 @@ Initial status: all six goals are open. Update this section only after completin
 - [x] Queue embeddings on memory creation/content edits, invalidate stale vectors, and discard stale worker results — [PR #6](https://github.com/itspro666/echo/pull/6), merged as `730f246769382fd4ad0b80873b112c5397f4947c`.
 - [x] Persist embedding jobs transactionally and recover broker/worker failures through a durable outbox, dispatcher leases, and retry backoff — [PR #8](https://github.com/itspro666/echo/pull/8), merged as `d89ad728f40827f09cd86ec278347384372f5c45`.
 - [x] Replace raw-message capture with schema-validated provider extraction, source-message provenance, consent checks, and durable retries — [PR #10](https://github.com/itspro666/echo/pull/10), merged as `9077f3c4aa56bcfe6ebd8a3530f4ec00b01a899e`.
+- [x] Apply provenance-safe ordered-token duplicate handling at creation and retrieval, including the no-embedding path, while retaining source-linked duplicate observations and preserving changed or conflicting facts — [PR #12](https://github.com/itspro666/echo/pull/12), merged as `eadf78825f86a407658bc1691a67c2dd43ac09cc`.
 
 - [ ] Goal 1 — Persistent, trustworthy long-term memory
 - [ ] Goal 2 — Accurate hybrid semantic memory search
