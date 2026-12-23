@@ -103,6 +103,14 @@ class OpenAIProvider:
     ) -> dict:
         client = self._client()
         payload = [{"role": m.role, "content": m.content} for m in messages]
+        schema_instruction = (
+            "Return JSON that conforms to this schema exactly. Do not add fields.\n"
+            + json.dumps(schema, ensure_ascii=False, sort_keys=True)
+        )
+        if payload and payload[0]["role"] == "system":
+            payload[0]["content"] += "\n\n" + schema_instruction
+        else:
+            payload.insert(0, {"role": "system", "content": schema_instruction})
         try:
             response = await client.chat.completions.create(
                 model=model or self.model,
