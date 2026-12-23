@@ -70,3 +70,20 @@ def db_session(database_engine):
         session.close()
         transaction.rollback()
         connection.close()
+
+
+@pytest.fixture
+def statements(database_engine):
+    """Every statement the engine sends, in order, for query-count assertions."""
+    from sqlalchemy import event
+
+    seen: list[str] = []
+
+    def before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        seen.append(" ".join(statement.split()))
+
+    event.listen(database_engine, "before_cursor_execute", before_cursor_execute)
+    try:
+        yield seen
+    finally:
+        event.remove(database_engine, "before_cursor_execute", before_cursor_execute)

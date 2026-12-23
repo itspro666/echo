@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session
+from app.core.errors import EchoError
 from app.models.account import User
 from app.schemas.common import MessageResponse
 from app.schemas.memory import (
@@ -19,6 +20,7 @@ from app.schemas.memory import (
     MemoryOut,
     MemorySearchRequest,
     MemoryUpdate,
+    MemoryVersionBatchOut,
     MemoryVersionOut,
 )
 from app.services import memory_service
@@ -90,6 +92,47 @@ def search_memories(
     if not ids:
         return []
     return [memory_service.get_memory(session, user_id=user.id, memory_id=mid) for mid in ids]
+
+
+MAX_VERSION_BATCH_IDS = 100
+
+
+def _parse_memory_ids(ids: str) -> list[uuid.UUID]:
+    """Parse a comma-separated id list, rejecting anything malformed or oversized."""
+    requested = [value.strip() for value in ids.split(",") if value.strip()]
+    if len(requested) > MAX_VERSION_BATCH_IDS:
+        raise EchoError(f"at most {MAX_VERSION_BATCH_IDS} memory ids can be requested at once")
+    parsed: list[uuid.UUID] = []
+    for value in requested:
+        try:
+            parsed.append(uuid.UUID(value))
+        except ValueError as exc:
+            raise EchoError("memory ids must be comma-separated UUIDs") from exc
+    return parsed
+
+
+@router.get("/versions", response_model=MemoryVersionBatchOut)
+def list_memory_versions_batch(
+    ids: str = Query(
+        default="",
+        description=(
+            "Comma-separated memory ids, at most 100. Ids the caller does not own are "
+            "omitted from the response rather than reported as errors."
+        ),
+    ),
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Version histories for several memories in one request.
+
+    Only the caller's own memories appear as keys; a requested id that is missing
+    from `versions` is either not theirs or does not exist, and the response does
+    not distinguish those cases.
+    """
+    histories = memory_service.list_memory_versions_batch(
+        session, user_id=user.id, memory_ids=_parse_memory_ids(ids)
+    )
+    return {"versions": histories}
 
 
 @router.get("/{memory_id}/versions", response_model=list[MemoryVersionOut])

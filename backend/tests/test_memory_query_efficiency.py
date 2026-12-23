@@ -18,29 +18,11 @@ exposed in the list payload, both of which change the API contract.
 
 import uuid
 
-import pytest
-from sqlalchemy import event
-
 from app.models.account import User
 from app.schemas.memory import MemoryOut
 from app.services import memory_service
 
 VERSIONS_PER_MEMORY = 3
-
-
-@pytest.fixture
-def statements(database_engine):
-    """Every statement the engine sends, in order."""
-    seen: list[str] = []
-
-    def before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
-        seen.append(" ".join(statement.split()))
-
-    event.listen(database_engine, "before_cursor_execute", before_cursor_execute)
-    try:
-        yield seen
-    finally:
-        event.remove(database_engine, "before_cursor_execute", before_cursor_execute)
 
 
 def fresh(session) -> None:
