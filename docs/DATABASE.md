@@ -101,6 +101,8 @@ alembic revision --autogenerate -m "..." # create
 alembic downgrade -1                     # step back
 ```
 
-`0001_initial_schema.py` is the snapshot of the model metadata, plus the
-extension creation, the HNSW index and the full-text indexes. Later revisions are
-generated normally.
+`0001_initial_schema.py` creates the initial model metadata, plus the extension
+creation, the HNSW index and the full-text indexes. `0002_durable_embedding_outbox.py`
+adds durable outbox metadata to databases that already applied the original
+initial schema; it is safe when the clean initial migration already created
+those fields from current model metadata.
