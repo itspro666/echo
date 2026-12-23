@@ -317,11 +317,17 @@ def embed_memory(memory_id: str, user_id: str, job_id: str) -> dict:
             session.commit()
             return {"status": "embedded", "memory_id": str(parsed_memory_id)}
 
-        latest_memory = get_memory(
-            session,
-            user_id=parsed_user_id,
-            memory_id=parsed_memory_id,
-        )
+        try:
+            latest_memory = get_memory(
+                session,
+                user_id=parsed_user_id,
+                memory_id=parsed_memory_id,
+            )
+        except NotFoundError:
+            _complete_embedding_job(job)
+            session.commit()
+            return {"status": "discarded"}
+
         if latest_memory.state in ("active", "candidate") and latest_memory.deleted_at is None:
             _reschedule_embedding_job(
                 job,
