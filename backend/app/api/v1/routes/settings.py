@@ -1,6 +1,6 @@
 """User settings, privacy controls and data export requests."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
@@ -42,15 +42,13 @@ def update_settings(
 
 
 @router.post("/export", response_model=MessageResponse, status_code=202)
-def request_export(
-    user: User = Depends(get_current_user), session: Session = Depends(get_session)
-):
+def request_export(user: User = Depends(get_current_user), session: Session = Depends(get_session)):
     """Queue a full export; the worker builds the archive."""
     request = DataExportRequest(
         user_id=user.id,
         status="requested",
         format="json",
-        requested_at=datetime.now(timezone.utc),
+        requested_at=datetime.now(UTC),
     )
     session.add(request)
     session.commit()
@@ -63,6 +61,6 @@ def request_account_deletion(
 ):
     """Mark the account deleted; a worker purges data after the grace period."""
     user.account_status = "pending_deletion"
-    user.deleted_at = datetime.now(timezone.utc)
+    user.deleted_at = datetime.now(UTC)
     session.commit()
     return MessageResponse(message="account scheduled for deletion")

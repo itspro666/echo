@@ -6,7 +6,7 @@ recency, importance and confidence.
 """
 
 import math
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 DEFAULT_WEIGHTS = {
     "similarity": 0.55,
@@ -22,12 +22,13 @@ def clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
     return max(low, min(high, value))
 
 
-def recency_score(created_at: datetime, *, now: datetime | None = None,
-                  half_life_days: float = HALF_LIFE_DAYS) -> float:
+def recency_score(
+    created_at: datetime, *, now: datetime | None = None, half_life_days: float = HALF_LIFE_DAYS
+) -> float:
     """Exponential decay: a memory loses half its recency weight every 90 days."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=timezone.utc)
+        created_at = created_at.replace(tzinfo=UTC)
     age_days = max(0.0, (now - created_at).total_seconds() / 86400.0)
     return clamp(math.exp(-age_days / half_life_days))
 

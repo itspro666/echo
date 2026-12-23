@@ -73,9 +73,7 @@ def test_refresh_token_has_jti_and_expiry():
     token, jti, expires_at = create_refresh_token(uuid.uuid4())
     payload = decode_token(token, expected_type="refresh")
     assert payload["jti"] == jti
-    assert expires_at > __import__("datetime").datetime.now(
-        __import__("datetime").timezone.utc
-    )
+    assert expires_at > __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
 
 
 def test_fingerprint_is_stable_and_not_the_token():

@@ -55,7 +55,9 @@ class ProviderError(EchoError):
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(EchoError)
     async def _handle_echo_error(request: Request, exc: EchoError) -> JSONResponse:
-        logger.warning("request failed: %s", exc.message, extra={"extra_fields": {"code": exc.code}})
+        logger.warning(
+            "request failed: %s", exc.message, extra={"extra_fields": {"code": exc.code}}
+        )
         return JSONResponse(
             status_code=exc.status_code,
             content={"error": {"code": exc.code, "message": exc.message, "details": exc.details}},

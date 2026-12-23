@@ -420,9 +420,8 @@ def embed_memory(memory_id: str, user_id: str, job_id: str) -> dict:
             return {"status": "not_found"}
 
         payload = job.payload or {}
-        if (
-            payload.get("memory_id") != str(parsed_memory_id)
-            or payload.get("user_id") != str(parsed_user_id)
+        if payload.get("memory_id") != str(parsed_memory_id) or payload.get("user_id") != str(
+            parsed_user_id
         ):
             job.status = "failed"
             job.last_error = "embedding_task_payload_mismatch"
@@ -619,31 +618,23 @@ def extract_memories(
             )
         )
         if message is None:
-            job = _get_memory_extraction_job(
-                session, job_id=parsed_job_id, user_id=parsed_user_id
-            )
+            job = _get_memory_extraction_job(session, job_id=parsed_job_id, user_id=parsed_user_id)
             if job is not None:
                 _complete_embedding_job(job)
                 session.commit()
             return {"status": "not_found"}
 
         source_message = message.content
-        prefs = session.scalar(
-            select(UserSettings).where(UserSettings.user_id == parsed_user_id)
-        )
+        prefs = session.scalar(select(UserSettings).where(UserSettings.user_id == parsed_user_id))
         if prefs is not None and not prefs.memory_enabled:
-            job = _get_memory_extraction_job(
-                session, job_id=parsed_job_id, user_id=parsed_user_id
-            )
+            job = _get_memory_extraction_job(session, job_id=parsed_job_id, user_id=parsed_user_id)
             if job is not None:
                 _complete_embedding_job(job)
                 session.commit()
             return {"status": "memory_disabled"}
 
         if not classify(source_message).worth_remembering:
-            job = _get_memory_extraction_job(
-                session, job_id=parsed_job_id, user_id=parsed_user_id
-            )
+            job = _get_memory_extraction_job(session, job_id=parsed_job_id, user_id=parsed_user_id)
             if job is not None:
                 _complete_embedding_job(job)
                 session.commit()
@@ -661,11 +652,7 @@ def extract_memories(
             job_id=parsed_job_id,
             user_id=parsed_user_id,
         )
-        if (
-            job is None
-            or job.status != "processing"
-            or job.locked_at != lock_time
-        ):
+        if job is None or job.status != "processing" or job.locked_at != lock_time:
             session.rollback()
             return {"status": "stale_worker"}
 
@@ -697,9 +684,7 @@ def extract_memories(
             return {"status": "retry_scheduled"}
 
         current_prefs = session.scalar(
-            select(UserSettings)
-            .where(UserSettings.user_id == parsed_user_id)
-            .with_for_update()
+            select(UserSettings).where(UserSettings.user_id == parsed_user_id).with_for_update()
         )
         if current_prefs is not None and not current_prefs.memory_enabled:
             _complete_embedding_job(job)

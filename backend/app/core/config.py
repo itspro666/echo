@@ -6,7 +6,7 @@ live here, come from the environment, and are read by every other module.
 
 from functools import lru_cache
 
-from pydantic import Field, field_validator
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     # application
     env: str = "development"
     debug: bool = True
-    secret_key: str = "dev-only-change-me"
+    secret_key: str = "dev-only-change-me"  # noqa: S105 - rejected when env=production
     access_token_minutes: int = 30
     refresh_token_days: int = 30
     allowed_origins: str = "http://localhost:5173"
