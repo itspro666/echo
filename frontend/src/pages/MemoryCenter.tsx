@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../lib/api";
 import type { Memory } from "../lib/types";
+import { getRelatedMemoryId } from "../lib/memory-conflicts";
 
 const TYPES = [
   "personal_fact", "preference", "goal", "experience", "event",
@@ -267,8 +268,7 @@ function ConflictReviewCard({
     queryKey: ["memory-versions", memory.id],
     queryFn: () => api.get<MemoryVersion[]>(`/memories/${memory.id}/versions`),
   });
-  const relatedId = [...versions].reverse().find((version) => version.related_memory_id)
-    ?.related_memory_id ?? null;
+  const relatedId = getRelatedMemoryId(versions);
   const related = disputed.find((item) => item.id === relatedId);
 
   return (
