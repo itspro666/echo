@@ -1,4 +1,4 @@
-"""Initial pre-deployment schema: accounts, chat, memory engine, goals, insights, system and durable background-job outbox.
+"""Initial pre-deployment schema: accounts, chat, memory, goals, insights, and durable jobs.
 
 Revision ID: 0001
 Revises:
