@@ -2,12 +2,17 @@
 
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import INET, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+
+if TYPE_CHECKING:  # imported for the type checker only; SQLAlchemy resolves the rest
+    from app.models.chat import Conversation
+    from app.models.system import UserSettings
 
 
 class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -21,10 +26,10 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     subscription_plan: Mapped[str] = mapped_column(String(24), default="free", nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
-    settings: Mapped["UserSettings"] = relationship(  # noqa: F821
+    settings: Mapped["UserSettings"] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan"
     )
-    conversations: Mapped[list["Conversation"]] = relationship(  # noqa: F821
+    conversations: Mapped[list["Conversation"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
 
