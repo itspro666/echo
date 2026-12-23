@@ -28,7 +28,12 @@ logger = get_logger(__name__)
 
 def _record_memory_embedding_job(session: Session, memory: Memory) -> bool:
     """Persist an embedding outbox row in the same transaction as its memory."""
-    if memory.embedding is not None or settings.ai_provider.lower() != "openai":
+    if (
+        memory.embedding is not None
+        or memory.state not in ("active", "candidate")
+        or memory.deleted_at is not None
+        or settings.ai_provider.lower() != "openai"
+    ):
         return False
 
     now = datetime.now(timezone.utc)
@@ -277,6 +282,9 @@ def update_memory(
         if field_name in changes and changes[field_name] is not None:
             setattr(memory, field_name, changes[field_name])
     if content_changed:
+        # Flush the memory update before the unique outbox insert. This keeps
+        # edit-vs-worker-completion races ordered by the memory row lock.
+        session.flush()
         _record_memory_embedding_job(session, memory)
     session.commit()
     return memory
