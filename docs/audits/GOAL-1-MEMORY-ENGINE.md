@@ -1,0 +1,104 @@
+# Goal 1 — Memory Engine Baseline Audit
+
+**Date:** 2026-12-23  
+**Branch:** `docs/goal1-memory-engine-audit`  
+**Scope:** Read-only audit of the existing memory lifecycle, extraction, retrieval, background tasks, and relevant tests. No application code or database schema was changed in this task.
+
+## Executive summary
+
+ECHO already has a useful memory foundation: user-scoped CRUD and retrieval, confidence/importance scoring, source-message references, version records, soft deletion, and access logs. However, the implementation does not yet satisfy Goal 1's acceptance criteria. Several advertised lifecycle capabilities are partial or disconnected, and there are correctness issues that should be fixed before treating the memory engine as reliable.
+
+This is an audit, not a claim that Goal 1 is complete.
+
+## Findings
+
+### P0 — Background embedding task cannot load a memory with its current lookup
+
+**Evidence:** `backend/app/workers/tasks.py`, `embed_memory`; `backend/app/services/memory_service.py`, `get_memory`.
+
+The worker calls `get_memory(session, user_id=None, ...)`, but `get_memory` always filters by both `Memory.id` and `Memory.user_id`. A memory row has a non-null user ID, so this lookup cannot match a normal memory. The worker catches the resulting exception and retries it.
+
+**Impact:** If this task is invoked, embedding work will fail rather than process the memory. The task currently accepts only a memory ID, so the correct ownership context is not carried into the lookup.
+
+**Recommended correction:** Make the worker task receive both the memory ID and owning user ID, validate both, and use the existing user-scoped lookup. Update every enqueue/call site and add a regression test proving a mismatched user cannot embed another user's memory. Do not weaken the service lookup to allow unscoped reads.
+
+### P1 — Model-assisted extraction task is a placeholder; current chat path stores raw messages
+
+**Evidence:** `backend/app/workers/tasks.py`, `extract_memories`; `backend/app/services/chat_service.py`, `complete_turn`; `backend/app/services/memory_engine/extraction.py`.
+
+The `extract_memories` Celery task returns `awaiting_provider` or `queued` but does not call a provider, parse structured output, or persist extracted memories. The active `complete_turn` path instead runs a local regex classifier and stores the original user message as the memory content.
+
+**Impact:** The implementation is a heuristic candidate detector, not the provider-assisted extraction pipeline described in the specification. It can store verbose raw statements, miss facts expressed in other forms, and overgeneralize first-person statements.
+
+**Recommended correction:** Keep the deterministic classifier as a cheap eligibility gate, but make the extraction task perform schema-validated provider extraction, preserve source message/conversation provenance, enforce user ownership and consent, and fail safely when the provider is unavailable. Add labelled extraction tests before enabling automatic promotion.
+
+### P1 — Consolidation task does not consolidate memories
+
+**Evidence:** `backend/app/workers/tasks.py`, `consolidate_memories`.
+
+The task currently archives expired active memories. It does not merge duplicates, detect contradictions, summarize related records, or preserve a supersession relationship, despite its docstring and the roadmap describing those capabilities.
+
+**Impact:** Duplicate and conflicting memories can accumulate and remain independently retrievable.
+
+**Recommended correction:** Rename/document the current retention operation accurately, then implement consolidation as a separate reviewed operation with provenance-preserving merge and explicit conflict handling. Do not automatically discard contradictory history.
+
+### P1 — Memory content edits can leave stale embeddings
+
+**Evidence:** `backend/app/services/memory_service.py`, `update_memory` and `_apply_update`.
+
+When a user changes memory content, the service updates the text and writes a version row, but it does not invalidate or regenerate the existing embedding. The vector can therefore describe the previous content while lexical search uses the new content.
+
+**Impact:** Hybrid retrieval can rank a changed memory based on semantically stale vector data.
+
+**Recommended correction:** On content edits, clear the embedding and enqueue a user-scoped re-embedding task (or regenerate it through a reliable transactional/outbox flow). Track embedding state/model metadata so failed jobs are observable and retryable.
+
+### P2 — Near-duplicate ranking helper is not used by retrieval
+
+**Evidence:** `backend/app/services/memory_engine/ranking.py`, `deduplicate`; `backend/app/services/memory_service.py`, `retrieve`.
+
+A token-Jaccard deduplication helper exists, but `retrieve` merges semantic and lexical results by primary key only and never calls the helper. The current SQL duplicate check only runs during creation when an embedding is supplied.
+
+**Impact:** Semantically or textually duplicate memories may still appear together in retrieved context, especially when embeddings are unavailable.
+
+**Recommended correction:** Define a deterministic deduplication policy for retrieval and creation, preserve the strongest/provenance-rich candidate, and test both embedding and no-embedding paths. Avoid merging contradictions as duplicates.
+
+### P2 — Memory taxonomy validation is not enforced in the persistence service
+
+**Evidence:** `backend/app/models/memory.py`, `MEMORY_TYPES`; `backend/app/services/memory_service.py`, `create_memory`.
+
+The model documents that allowed memory types are validated in the service layer, but `create_memory` accepts the supplied string without checking it. The API schema may constrain some entry points, but internal callers can bypass that boundary.
+
+**Impact:** Invalid memory types can enter storage and break consistent filtering or presentation.
+
+**Recommended correction:** Validate types at the domain/service boundary and test all creation paths. Keep the taxonomy extensible without requiring a database enum migration.
+
+### P2 — Lifecycle and tenant-isolation test coverage is too narrow
+
+**Evidence:** `backend/tests/test_memory_engine.py`; `backend/tests/test_security.py`.
+
+The memory-engine tests cover scoring, pure ranking, dedup helper behavior, and regex classification. They do not exercise database-backed create/update/version/delete flows, worker ownership, stale embedding invalidation, retrieval deduplication, or cross-user memory access. The security test file focuses on password and token behavior.
+
+**Impact:** The most important memory lifecycle and tenant isolation guarantees are not currently protected by regression tests.
+
+**Recommended correction:** Add database-backed service/API tests for each lifecycle operation and negative cross-user cases; add Celery task tests for ownership, retries, and missing records.
+
+## Recommended implementation order
+
+1. Fix worker ownership context and add a regression test. Keep all memory reads user-scoped.
+2. Invalidate/rebuild embeddings after content changes, with retryable task state.
+3. Add lifecycle and cross-user integration tests around create, update, confirm, archive, and delete.
+4. Make creation-time and retrieval-time deduplication consistent without erasing conflicts.
+5. Replace the extraction placeholder with the provider-assisted structured extraction pipeline, retaining the deterministic eligibility gate.
+6. Implement reviewed consolidation and contradiction handling after provenance/version semantics are tested.
+
+## Verification performed
+
+- Inspected the current `main` versions of the memory model, schemas, service, extraction and ranking modules, chat service, memory API routes, Celery tasks/configuration, and memory-related tests.
+- Cross-checked the findings against `AGENTS.md`, `docs/SPEC.md`, `docs/DATABASE.md`, and `docs/ROADMAP.md`.
+- No application code, migrations, or database were changed.
+- No automated tests or application build were run for this read-only documentation audit.
+
+## Status
+
+- [x] Goal 1 baseline code audit and defect inventory documented.
+- [ ] Goal 1 product acceptance criteria remain open.
