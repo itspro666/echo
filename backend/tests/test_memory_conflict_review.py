@@ -100,6 +100,28 @@ def test_flag_conflict_is_idempotent_when_both_records_are_already_disputed():
         content="I live in Delhi",
         verification_status="disputed",
     )
+    current.versions.append(
+        MemoryVersion(
+            memory_id=current.id,
+            version=1,
+            content=current.content,
+            change_reason="conflict_flagged",
+            changed_by="user",
+            related_memory_id=previous.id,
+            created_at=NOW,
+        )
+    )
+    previous.versions.append(
+        MemoryVersion(
+            memory_id=previous.id,
+            version=1,
+            content=previous.content,
+            change_reason="conflict_flagged",
+            changed_by="user",
+            related_memory_id=current.id,
+            created_at=NOW,
+        )
+    )
     session = session_for(current, previous)
 
     memory_service.flag_memory_conflict(
@@ -329,3 +351,43 @@ def test_memory_out_schema_exposes_supersession_link():
     from app.schemas.memory import MemoryOut
 
     assert "superseded_by_memory_id" in MemoryOut.model_fields
+
+
+def test_disputed_memory_cannot_join_a_second_conflict_pair():
+    user_id = uuid.uuid4()
+    disputed = make_memory(
+        user_id=user_id,
+        content="I live in Bengaluru",
+        verification_status="disputed",
+    )
+    first_pair = make_memory(
+        user_id=user_id,
+        content="I live in Delhi",
+        verification_status="disputed",
+    )
+    second_pair = make_memory(
+        user_id=user_id,
+        content="I live in Mysuru",
+    )
+    disputed.versions.append(
+        MemoryVersion(
+            memory_id=disputed.id,
+            version=1,
+            content=disputed.content,
+            change_reason="conflict_flagged",
+            changed_by="user",
+            related_memory_id=first_pair.id,
+            created_at=NOW,
+        )
+    )
+    session = session_for(disputed, second_pair)
+
+    with pytest.raises(ConflictError, match="must be resolved"):
+        memory_service.flag_memory_conflict(
+            session,
+            user_id=user_id,
+            memory_id=disputed.id,
+            related_memory_id=second_pair.id,
+        )
+
+    session.commit.assert_not_called()
