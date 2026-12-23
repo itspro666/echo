@@ -20,6 +20,7 @@ celery.conf.update(
     task_routes={
         "app.workers.tasks.embed_memory": {"queue": "embeddings"},
         "app.workers.tasks.dispatch_memory_embedding_outbox": {"queue": "memory"},
+        "app.workers.tasks.dispatch_memory_extraction_outbox": {"queue": "memory"},
         "app.workers.tasks.extract_memories": {"queue": "memory"},
         "app.workers.tasks.consolidate_memories": {"queue": "memory"},
         "app.workers.tasks.build_user_export": {"queue": "memory"},
@@ -27,6 +28,10 @@ celery.conf.update(
     beat_schedule={
         "dispatch-memory-embedding-outbox": {
             "task": "app.workers.tasks.dispatch_memory_embedding_outbox",
+            "schedule": 30.0,
+        },
+        "dispatch-memory-extraction-outbox": {
+            "task": "app.workers.tasks.dispatch_memory_extraction_outbox",
             "schedule": 30.0,
         },
         "consolidate-memories": {

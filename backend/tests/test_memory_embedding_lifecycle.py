@@ -254,3 +254,27 @@ def test_inactive_memories_do_not_create_embedding_jobs(monkeypatch):
 
     assert memory_service._record_memory_embedding_job(session, memory) is False
     session.execute.assert_not_called()
+
+
+def test_create_memory_can_join_a_larger_atomic_transaction(monkeypatch):
+    session = RecordingSession()
+    queue_events = []
+
+    def record_job(current_session, memory):
+        queue_events.append((current_session, memory.id, memory.user_id))
+        session.events.append("outbox_insert")
+
+    monkeypatch.setattr(memory_service, "_record_memory_embedding_job", record_job)
+
+    memory = memory_service.create_memory(
+        session,
+        user_id=uuid.uuid4(),
+        content="I prefer practical examples when learning",
+        embedding=None,
+        commit=False,
+    )
+
+    assert memory.id is not None
+    assert session.events == ["flush", "outbox_insert"]
+    assert len(queue_events) == 1
+    assert queue_events[0] == (session, memory.id, memory.user_id)

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -13,11 +14,11 @@ from app.core.errors import NotFoundError, PermissionDeniedError
 from app.core.logging import get_logger
 from app.models.chat import Conversation, Message
 from app.models.goals import Goal
-from app.models.system import UserSettings
+from app.models.system import BackgroundJob, UserSettings
 from app.providers.base import ChatMessage
 from app.providers.registry import get_ai_provider, get_embedding_provider
 from app.services.memory_engine.extraction import classify
-from app.services.memory_service import create_memory, retrieve
+from app.services.memory_service import retrieve
 from app.services.reasoning.prompt import build_system_prompt, build_user_context
 
 logger = get_logger(__name__)
@@ -47,7 +48,9 @@ def get_or_create_conversation(
     return conversation
 
 
-def list_messages(session: Session, *, conversation: Conversation, limit: int = 100) -> list[Message]:
+def list_messages(
+    session: Session, *, conversation: Conversation, limit: int = 100
+) -> list[Message]:
     rows = session.scalars(
         select(Message)
         .where(Message.conversation_id == conversation.id)
@@ -132,7 +135,7 @@ def prepare_turn(
         goals=_active_goals(session, user_id),
         recent_messages=_recent_history(session, conversation),
         user_profile={"language": prefs.preferred_language if prefs else "en"},
-        local_datetime=datetime.now(timezone.utc),
+        local_datetime=datetime.now(UTC),
         timezone_name=prefs.timezone if prefs else "UTC",
     )
     messages = [
@@ -156,6 +159,40 @@ def _safe_embedding(text: str) -> list[float] | None:
     raise RuntimeError("synchronous embedding helper cannot run inside an active event loop")
 
 
+def _record_memory_extraction_job(
+    session: Session,
+    *,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    message_id: uuid.UUID,
+) -> bool:
+    """Write a durable extraction outbox row alongside the assistant reply."""
+    now = datetime.now(UTC)
+    result = session.execute(
+        pg_insert(BackgroundJob)
+        .values(
+            user_id=user_id,
+            job_type="memory_extraction",
+            status="queued",
+            attempts=0,
+            payload={
+                "conversation_id": str(conversation_id),
+                "message_id": str(message_id),
+                "user_id": str(user_id),
+            },
+            last_error=None,
+            dedupe_key=f"memory_extraction:{message_id}",
+            created_at=now,
+            available_at=now,
+            locked_at=None,
+            dispatched_at=None,
+            finished_at=None,
+        )
+        .on_conflict_do_nothing(index_elements=["dedupe_key"])
+    )
+    return result.rowcount == 1
+
+
 def complete_turn(
     session: Session,
     *,
@@ -167,7 +204,7 @@ def complete_turn(
     reply_text: str,
     usage: dict | None = None,
 ) -> Message:
-    """Persist the assistant reply and schedule memory extraction."""
+    """Persist the assistant reply and eligible extraction work atomically."""
     assistant_row = Message(
         conversation_id=conversation.id,
         user_id=user_id,
@@ -179,24 +216,20 @@ def complete_turn(
         },
     )
     session.add(assistant_row)
-    conversation.updated_at = datetime.now(timezone.utc)
-    session.commit()
+    conversation.updated_at = datetime.now(UTC)
 
+    prefs = _settings(session, user_id)
     signals = classify(user_row.content)
-    if signals.worth_remembering:
-        try:
-            create_memory(
-                session,
-                user_id=user_id,
-                content=user_row.content,
-                memory_type=signals.memory_type,
-                importance=signals.importance,
-                confidence=signals.confidence,
-                source_message_id=user_row.id,
-                source_conversation_id=conversation.id,
-            )
-        except Exception:  # noqa: BLE001 - memory extraction is best-effort here
-            logger.warning("memory extraction failed for message %s", user_row.id)
+    if signals.worth_remembering and (prefs is None or prefs.memory_enabled):
+        _record_memory_extraction_job(
+            session,
+            user_id=user_id,
+            conversation_id=conversation.id,
+            message_id=user_row.id,
+        )
+
+    # The assistant reply and its durable background work are committed together.
+    session.commit()
     return assistant_row
 
 

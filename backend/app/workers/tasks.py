@@ -225,6 +225,181 @@ def dispatch_memory_embedding_outbox(batch_size: int = 50) -> dict:
     }
 
 
+def _get_memory_extraction_job(session, *, job_id: uuid.UUID, user_id: uuid.UUID):
+    """Lock one extraction outbox job owned by the supplied user."""
+    from app.models.system import BackgroundJob
+
+    return session.scalar(
+        select(BackgroundJob)
+        .where(
+            BackgroundJob.id == job_id,
+            BackgroundJob.user_id == user_id,
+            BackgroundJob.job_type == "memory_extraction",
+        )
+        .with_for_update()
+    )
+
+
+def _reschedule_memory_extraction_job_in_new_session(
+    *, job_id: uuid.UUID, user_id: uuid.UUID, reason: str
+) -> bool:
+    session = get_session_factory()()
+    try:
+        job = _get_memory_extraction_job(session, job_id=job_id, user_id=user_id)
+        if job is None or job.status == "completed":
+            session.rollback()
+            return False
+        _reschedule_embedding_job(job, reason=reason)
+        session.commit()
+        return True
+    except Exception:  # noqa: BLE001 - stale job lease remains the recovery mechanism
+        session.rollback()
+        logger.exception("could not reschedule memory extraction job %s", job_id)
+        return False
+    finally:
+        session.close()
+
+
+@celery.task
+def dispatch_memory_extraction_outbox(batch_size: int = 50) -> dict:
+    """Publish durable memory-extraction jobs and reclaim abandoned dispatches."""
+    from app.core.config import settings
+    from app.models.system import BackgroundJob
+
+    if settings.ai_provider.lower() != "openai" or not settings.openai_api_key:
+        return {"status": "waiting_for_provider", "claimed": 0, "published": 0}
+
+    now = datetime.now(UTC)
+    lease_expired = now - EMBEDDING_JOB_LEASE
+    queued_and_ready = and_(
+        BackgroundJob.status == "queued",
+        BackgroundJob.available_at <= now,
+    )
+    abandoned_dispatch = and_(
+        BackgroundJob.status == "dispatching",
+        BackgroundJob.locked_at.is_not(None),
+        BackgroundJob.locked_at <= lease_expired,
+    )
+    abandoned_delivery = and_(
+        BackgroundJob.status == "dispatched",
+        BackgroundJob.dispatched_at.is_not(None),
+        BackgroundJob.dispatched_at <= lease_expired,
+    )
+    abandoned_worker = and_(
+        BackgroundJob.status == "processing",
+        BackgroundJob.locked_at.is_not(None),
+        BackgroundJob.locked_at <= lease_expired,
+    )
+
+    session = get_session_factory()()
+    claimed_jobs: list[tuple[uuid.UUID, uuid.UUID, uuid.UUID, uuid.UUID]] = []
+    try:
+        jobs = list(
+            session.scalars(
+                select(BackgroundJob)
+                .where(
+                    BackgroundJob.job_type == "memory_extraction",
+                    or_(
+                        queued_and_ready,
+                        abandoned_dispatch,
+                        abandoned_delivery,
+                        abandoned_worker,
+                    ),
+                )
+                .order_by(BackgroundJob.available_at, BackgroundJob.created_at)
+                .limit(max(1, min(batch_size, 200)))
+                .with_for_update(skip_locked=True)
+            ).all()
+        )
+
+        for job in jobs:
+            payload = job.payload or {}
+            try:
+                conversation_id = uuid.UUID(payload["conversation_id"])
+                message_id = uuid.UUID(payload["message_id"])
+                user_id = uuid.UUID(payload["user_id"])
+            except (KeyError, TypeError, ValueError, AttributeError):
+                job.status = "failed"
+                job.last_error = "invalid_memory_extraction_payload"
+                job.finished_at = now
+                job.locked_at = None
+                job.dispatched_at = None
+                job.dedupe_key = None
+                continue
+
+            if job.user_id != user_id:
+                job.status = "failed"
+                job.last_error = "memory_extraction_owner_mismatch"
+                job.finished_at = now
+                job.locked_at = None
+                job.dispatched_at = None
+                job.dedupe_key = None
+                continue
+
+            job.status = "dispatching"
+            job.locked_at = now
+            job.dispatched_at = None
+            job.attempts += 1
+            claimed_jobs.append((job.id, conversation_id, message_id, user_id))
+
+        session.commit()
+    except Exception:
+        session.rollback()
+        logger.exception("could not claim memory extraction outbox jobs")
+        raise
+    finally:
+        session.close()
+
+    published = 0
+    publish_failed = 0
+    for job_id, conversation_id, message_id, user_id in claimed_jobs:
+        try:
+            extract_memories.apply_async(
+                args=(
+                    str(conversation_id),
+                    str(message_id),
+                    str(user_id),
+                    str(job_id),
+                ),
+                queue="memory",
+            )
+        except Exception as exc:  # noqa: BLE001 - keep the outbox row for later retry
+            publish_failed += 1
+            _reschedule_memory_extraction_job_in_new_session(
+                job_id=job_id,
+                user_id=user_id,
+                reason=f"broker_publish_failed:{type(exc).__name__}",
+            )
+            continue
+
+        update_session = get_session_factory()()
+        try:
+            job = _get_memory_extraction_job(
+                update_session,
+                job_id=job_id,
+                user_id=user_id,
+            )
+            if job is not None and job.status == "dispatching":
+                job.status = "dispatched"
+                job.dispatched_at = datetime.now(UTC)
+                job.locked_at = None
+                job.last_error = None
+            update_session.commit()
+            published += 1
+        except Exception:
+            update_session.rollback()
+            logger.exception("could not record extraction dispatch for job %s", job_id)
+        finally:
+            update_session.close()
+
+    return {
+        "status": "dispatched",
+        "claimed": len(claimed_jobs),
+        "published": published,
+        "publish_failed": publish_failed,
+    }
+
+
 @celery.task
 def embed_memory(memory_id: str, user_id: str, job_id: str) -> dict:
     """Generate an embedding and complete its durable, user-scoped outbox job."""
@@ -364,19 +539,225 @@ def embed_memory(memory_id: str, user_id: str, job_id: str) -> dict:
         session.close()
 
 
-@celery.task(bind=True, max_retries=3)
-def extract_memories(self, conversation_id: str, message_id: str) -> dict:
-    """Placeholder for the provider-driven extraction pass.
+@celery.task
+def extract_memories(
+    conversation_id: str,
+    message_id: str,
+    user_id: str,
+    job_id: str,
+) -> dict:
+    """Extract source-grounded memories and complete their outbox job atomically."""
+    try:
+        parsed_conversation_id = uuid.UUID(conversation_id)
+        parsed_message_id = uuid.UUID(message_id)
+        parsed_user_id = uuid.UUID(user_id)
+        parsed_job_id = uuid.UUID(job_id)
+    except (AttributeError, TypeError, ValueError):
+        return {"status": "invalid_request"}
 
-    The local classifier already decides whether something is memorable; this
-    task exists for the model-assisted pass that rewrites it as a crisp memory.
-    It reports awaiting_provider until an API key is configured.
-    """
-    from app.core.config import settings
+    from app.models.chat import Conversation, Message
+    from app.models.memory import Memory
+    from app.models.system import UserSettings
+    from app.providers.registry import get_ai_provider
+    from app.services.memory_engine.extraction import (
+        classify,
+        extract_structured_memories,
+    )
+    from app.services.memory_service import create_memory
 
-    if not settings.openai_api_key:
-        return {"status": "awaiting_provider"}
-    return {"status": "queued", "conversation_id": conversation_id, "message_id": message_id}
+    session = get_session_factory()()
+    lock_time = datetime.now(UTC)
+    try:
+        job = _get_memory_extraction_job(
+            session,
+            job_id=parsed_job_id,
+            user_id=parsed_user_id,
+        )
+        if job is None:
+            return {"status": "not_found"}
+
+        payload = job.payload or {}
+        if (
+            payload.get("conversation_id") != str(parsed_conversation_id)
+            or payload.get("message_id") != str(parsed_message_id)
+            or payload.get("user_id") != str(parsed_user_id)
+        ):
+            job.status = "failed"
+            job.last_error = "memory_extraction_task_payload_mismatch"
+            job.finished_at = lock_time
+            job.locked_at = None
+            job.dispatched_at = None
+            job.dedupe_key = None
+            session.commit()
+            return {"status": "invalid_request"}
+
+        if job.status == "completed":
+            return {"status": "already_completed"}
+        if (
+            job.status == "processing"
+            and job.locked_at is not None
+            and job.locked_at > lock_time - EMBEDDING_JOB_LEASE
+        ):
+            return {"status": "already_processing"}
+
+        job.status = "processing"
+        job.locked_at = lock_time
+        job.dispatched_at = None
+        session.commit()
+
+        message = session.scalar(
+            select(Message)
+            .join(Conversation, Message.conversation_id == Conversation.id)
+            .where(
+                Message.id == parsed_message_id,
+                Message.user_id == parsed_user_id,
+                Message.conversation_id == parsed_conversation_id,
+                Message.role == "user",
+                Conversation.id == parsed_conversation_id,
+                Conversation.user_id == parsed_user_id,
+                Conversation.status != "deleted",
+            )
+        )
+        if message is None:
+            job = _get_memory_extraction_job(
+                session, job_id=parsed_job_id, user_id=parsed_user_id
+            )
+            if job is not None:
+                _complete_embedding_job(job)
+                session.commit()
+            return {"status": "not_found"}
+
+        source_message = message.content
+        prefs = session.scalar(
+            select(UserSettings).where(UserSettings.user_id == parsed_user_id)
+        )
+        if prefs is not None and not prefs.memory_enabled:
+            job = _get_memory_extraction_job(
+                session, job_id=parsed_job_id, user_id=parsed_user_id
+            )
+            if job is not None:
+                _complete_embedding_job(job)
+                session.commit()
+            return {"status": "memory_disabled"}
+
+        if not classify(source_message).worth_remembering:
+            job = _get_memory_extraction_job(
+                session, job_id=parsed_job_id, user_id=parsed_user_id
+            )
+            if job is not None:
+                _complete_embedding_job(job)
+                session.commit()
+            return {"status": "nothing_to_extract"}
+
+        # Do not hold a database transaction open during the provider request.
+        session.commit()
+        provider = get_ai_provider()
+        import asyncio
+
+        candidates = asyncio.run(extract_structured_memories(provider, source_message))
+
+        job = _get_memory_extraction_job(
+            session,
+            job_id=parsed_job_id,
+            user_id=parsed_user_id,
+        )
+        if (
+            job is None
+            or job.status != "processing"
+            or job.locked_at != lock_time
+        ):
+            session.rollback()
+            return {"status": "stale_worker"}
+
+        current_message = session.scalar(
+            select(Message)
+            .join(Conversation, Message.conversation_id == Conversation.id)
+            .where(
+                Message.id == parsed_message_id,
+                Message.user_id == parsed_user_id,
+                Message.conversation_id == parsed_conversation_id,
+                Message.role == "user",
+                Conversation.id == parsed_conversation_id,
+                Conversation.user_id == parsed_user_id,
+                Conversation.status != "deleted",
+            )
+            .with_for_update()
+        )
+        if current_message is None:
+            _complete_embedding_job(job)
+            session.commit()
+            return {"status": "not_found"}
+        if current_message.content != source_message:
+            _reschedule_embedding_job(
+                job,
+                reason="source_message_changed_during_extraction",
+                delay=timedelta(seconds=5),
+            )
+            session.commit()
+            return {"status": "retry_scheduled"}
+
+        current_prefs = session.scalar(
+            select(UserSettings)
+            .where(UserSettings.user_id == parsed_user_id)
+            .with_for_update()
+        )
+        if current_prefs is not None and not current_prefs.memory_enabled:
+            _complete_embedding_job(job)
+            session.commit()
+            return {"status": "memory_disabled"}
+
+        existing_contents = {
+            " ".join(value.split()).casefold()
+            for value in session.scalars(
+                select(Memory.content).where(
+                    Memory.user_id == parsed_user_id,
+                    Memory.source_message_id == parsed_message_id,
+                    Memory.deleted_at.is_(None),
+                )
+            ).all()
+        }
+
+        created = 0
+        for candidate in candidates:
+            dedupe_key = " ".join(candidate.content.split()).casefold()
+            if dedupe_key in existing_contents:
+                continue
+            create_memory(
+                session,
+                user_id=parsed_user_id,
+                content=candidate.content,
+                memory_type=candidate.memory_type,
+                importance=candidate.importance,
+                confidence=candidate.confidence,
+                source_message_id=parsed_message_id,
+                source_conversation_id=parsed_conversation_id,
+                verification_status="ai_extracted",
+                tags=candidate.tags,
+                embedding=None,
+                commit=False,
+            )
+            existing_contents.add(dedupe_key)
+            created += 1
+
+        _complete_embedding_job(job)
+        session.commit()
+        return {"status": "completed", "created": created, "skipped": len(candidates) - created}
+
+    except Exception as exc:  # noqa: BLE001 - the durable outbox owns retry behavior
+        session.rollback()
+        logger.warning(
+            "memory extraction failed for message %s (%s)",
+            parsed_message_id,
+            type(exc).__name__,
+        )
+        _reschedule_memory_extraction_job_in_new_session(
+            job_id=parsed_job_id,
+            user_id=parsed_user_id,
+            reason=f"memory_extraction_failed:{type(exc).__name__}",
+        )
+        return {"status": "retry_scheduled"}
+    finally:
+        session.close()
 
 
 @celery.task
