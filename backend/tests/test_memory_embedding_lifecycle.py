@@ -2,9 +2,10 @@
 
 import uuid
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.core.errors import NotFoundError
 from app.models.memory import Memory, MemoryVersion
@@ -143,9 +144,7 @@ def test_embedding_save_uses_owner_scoped_locked_row_and_current_content():
     assert saved is True
     assert memory.embedding == [0.5, 0.6, 0.7]
     statement = session.scalar.call_args.args[0]
-    assert "FOR UPDATE" in str(statement.compile(dialect=__import__(
-        "sqlalchemy.dialects.postgresql", fromlist=["dialect"]
-    ).dialect()))
+    assert "FOR UPDATE" in str(statement.compile(dialect=postgresql.dialect()))
 
 
 def test_embedding_save_rejects_stale_content_and_missing_owner():
@@ -212,3 +211,19 @@ def test_embedding_enqueue_failure_does_not_break_committed_memory(monkeypatch):
 
     assert memory_service._enqueue_memory_embedding(memory) is False
     enqueue.assert_called_once()
+
+
+
+def test_safe_embedding_uses_a_fresh_event_loop(monkeypatch):
+    from app.services import chat_service
+
+    provider = SimpleNamespace(
+        generate_embedding=AsyncMock(return_value=[0.1, 0.2, 0.3])
+    )
+    monkeypatch.setattr(chat_service.settings, "openai_api_key", "test-api-key")
+    monkeypatch.setattr(chat_service, "get_embedding_provider", lambda: provider)
+
+    result = chat_service._safe_embedding("memory text")
+
+    assert result == [0.1, 0.2, 0.3]
+    provider.generate_embedding.assert_awaited_once_with("memory text")
