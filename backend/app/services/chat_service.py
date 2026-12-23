@@ -48,7 +48,9 @@ def get_or_create_conversation(
     return conversation
 
 
-def list_messages(session: Session, *, conversation: Conversation, limit: int = 100) -> list[Message]:
+def list_messages(
+    session: Session, *, conversation: Conversation, limit: int = 100
+) -> list[Message]:
     rows = session.scalars(
         select(Message)
         .where(Message.conversation_id == conversation.id)
@@ -229,6 +231,7 @@ def complete_turn(
     # The assistant reply and its durable background work are committed together.
     session.commit()
     return assistant_row
+
 
 def generate_reply(messages: list[ChatMessage]) -> tuple[str, dict]:
     """Call the provider synchronously for the non-streaming endpoint."""
