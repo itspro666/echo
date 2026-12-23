@@ -25,7 +25,6 @@ from app.services.memory_engine.ranking import (
     MemoryCandidate,
     deduplicate,
     is_duplicate_content,
-    jaccard,
     rank_memories,
 )
 
@@ -225,7 +224,7 @@ def find_duplicate(
         Memory.state.in_(("active", "candidate")),
         Memory.deleted_at.is_(None),
     )
-    candidates: dict[uuid.UUID, tuple[Memory, float | None]] = {}
+    candidates: dict[uuid.UUID, Memory] = {}
 
     if embedding is not None:
         distance = Memory.embedding.cosine_distance(embedding)
@@ -235,12 +234,10 @@ def find_duplicate(
             .order_by(distance)
             .limit(30)
             .with_for_update()
+            .execution_options(populate_existing=True)
         ).all()
         for row in rows:
-            candidates[row[0].id] = (
-                row[0],
-                max(0.0, 1.0 - float(row[1])),
-            )
+            candidates[row[0].id] = row[0]
 
     ts_query = func.plainto_tsquery("english", normalized_content)
     lexical_statement = (
@@ -253,26 +250,25 @@ def find_duplicate(
         .order_by(Memory.created_at.desc())
         .limit(100)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     for memory in session.scalars(lexical_statement).all():
-        candidates.setdefault(memory.id, (memory, None))
+        candidates.setdefault(memory.id, memory)
 
-    matches: list[tuple[tuple[float, float, float], Memory]] = []
-    for memory, semantic_similarity in candidates.values():
-        if not is_duplicate_content(
-            memory.content,
-            normalized_content,
-            threshold=settings.memory_dedup_threshold,
-            semantic_similarity=semantic_similarity,
-        ):
+    matches: list[tuple[tuple[int, float, float, datetime], Memory]] = []
+    for memory in candidates.values():
+        if not is_duplicate_content(memory.content, normalized_content):
             continue
-        lexical_similarity = jaccard(memory.content, normalized_content)
+        verification_priority = int(
+            memory.verification_status in ("user_confirmed", "user_corrected")
+        )
         matches.append(
             (
                 (
-                    max(lexical_similarity, semantic_similarity or 0.0),
+                    verification_priority,
                     memory.confidence_score,
                     memory.importance_score,
+                    memory.created_at,
                 ),
                 memory,
             )
@@ -340,10 +336,7 @@ def retrieve(
         min_confidence=settings.memory_min_confidence,
         min_importance=settings.memory_min_importance,
     )
-    ranked = deduplicate(
-        ranked_candidates,
-        threshold=settings.memory_dedup_threshold,
-    )[:limit]
+    ranked = deduplicate(ranked_candidates)[:limit]
     if record_access and ranked:
         _log_access(session, user_id=user_id, candidates=ranked, message_id=message_id)
     return ranked
