@@ -152,3 +152,56 @@ def test_new_memory_and_initial_version_keep_source_provenance(monkeypatch):
     assert len(memory.versions) == 1
     assert memory.versions[0].source_message_id == message_id
     assert memory.versions[0].source_conversation_id == conversation_id
+
+
+def test_retrieval_suppresses_duplicates_but_keeps_conflicts():
+    from app.services.memory_service import retrieve
+
+    user_id = uuid.uuid4()
+    now = datetime.now(UTC)
+
+    def active_memory(memory_id: uuid.UUID, content: str) -> Memory:
+        return Memory(
+            id=memory_id,
+            user_id=user_id,
+            content=content,
+            memory_type="preference",
+            state="active",
+            confidence_score=0.9,
+            importance_score=0.8,
+            verification_status="user_confirmed",
+            created_at=now,
+            tags=[],
+        )
+
+    duplicate_a = active_memory(
+        uuid.uuid4(),
+        "I like learning Python for backend development",
+    )
+    duplicate_b = active_memory(
+        uuid.uuid4(),
+        "I like learning Python for backend development.",
+    )
+    contradiction = active_memory(
+        uuid.uuid4(),
+        "I do not like learning Python for backend development",
+    )
+    session = Mock()
+    session.scalars.return_value.all.return_value = [
+        duplicate_a,
+        duplicate_b,
+        contradiction,
+    ]
+
+    results = retrieve(
+        session,
+        user_id=user_id,
+        query_text="Python backend development",
+        limit=5,
+        record_access=False,
+    )
+
+    assert [candidate.id for candidate in results] == [
+        str(duplicate_a.id),
+        str(contradiction.id),
+    ]
