@@ -61,6 +61,18 @@ class MemorySearchRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=20)
 
 
+class MemoryVersionOut(ORMModel):
+    id: uuid.UUID
+    version: int
+    content: str
+    change_reason: str
+    changed_by: str
+    source_message_id: uuid.UUID | None = None
+    source_conversation_id: uuid.UUID | None = None
+    related_memory_id: uuid.UUID | None = None
+    created_at: datetime
+
+
 class MemoryConflictRequest(BaseModel):
     related_memory_id: uuid.UUID
 
