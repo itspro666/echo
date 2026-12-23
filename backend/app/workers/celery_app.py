@@ -19,11 +19,16 @@ celery.conf.update(
     broker_connection_retry_on_startup=True,
     task_routes={
         "app.workers.tasks.embed_memory": {"queue": "embeddings"},
+        "app.workers.tasks.dispatch_memory_embedding_outbox": {"queue": "memory"},
         "app.workers.tasks.extract_memories": {"queue": "memory"},
         "app.workers.tasks.consolidate_memories": {"queue": "memory"},
         "app.workers.tasks.build_user_export": {"queue": "memory"},
     },
     beat_schedule={
+        "dispatch-memory-embedding-outbox": {
+            "task": "app.workers.tasks.dispatch_memory_embedding_outbox",
+            "schedule": 30.0,
+        },
         "consolidate-memories": {
             "task": "app.workers.tasks.consolidate_memories",
             "schedule": 60 * 60 * 6,

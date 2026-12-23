@@ -9,43 +9,57 @@ without a user filter.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.errors import NotFoundError
 from app.core.logging import get_logger
 from app.models.memory import Memory, MemoryAccessLog, MemoryVersion
+from app.models.system import BackgroundJob
 from app.services.memory_engine.extraction import confidence_for_verification
 from app.services.memory_engine.ranking import MemoryCandidate, rank_memories
 
 logger = get_logger(__name__)
 
 
-def _enqueue_memory_embedding(memory: Memory) -> bool:
-    """Queue embedding work only after the memory row has committed."""
-    if memory.embedding is not None:
-        return False
-    if settings.ai_provider.lower() != "openai" or not settings.openai_api_key:
+def _record_memory_embedding_job(session: Session, memory: Memory) -> bool:
+    """Persist an embedding outbox row in the same transaction as its memory."""
+    if (
+        memory.embedding is not None
+        or memory.state not in ("active", "candidate")
+        or memory.deleted_at is not None
+        or settings.ai_provider.lower() != "openai"
+    ):
         return False
 
-    try:
-        from app.workers.tasks import embed_memory
-
-        embed_memory.apply_async(
-            args=(str(memory.id), str(memory.user_id)),
-            queue="embeddings",
+    now = datetime.now(UTC)
+    statement = (
+        pg_insert(BackgroundJob)
+        .values(
+            user_id=memory.user_id,
+            job_type="memory_embedding",
+            status="queued",
+            attempts=0,
+            payload={
+                "memory_id": str(memory.id),
+                "user_id": str(memory.user_id),
+            },
+            last_error=None,
+            dedupe_key=f"memory_embedding:{memory.id}",
+            created_at=now,
+            available_at=now,
+            locked_at=None,
+            dispatched_at=None,
+            finished_at=None,
         )
-        return True
-    except Exception as exc:  # noqa: BLE001 - lexical retrieval remains available
-        logger.warning(
-            "could not queue embedding for memory %s (%s)",
-            memory.id,
-            type(exc).__name__,
-        )
-        return False
+        .on_conflict_do_nothing(index_elements=["dedupe_key"])
+    )
+    result = session.execute(statement)
+    return result.rowcount == 1
 
 
 def _as_candidate(memory: Memory, similarity: float = 0.0) -> MemoryCandidate:
@@ -109,11 +123,11 @@ def create_memory(
             content=memory.content,
             change_reason="created",
             changed_by="system",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
     )
+    _record_memory_embedding_job(session, memory)
     session.commit()
-    _enqueue_memory_embedding(memory)
     return memory
 
 
@@ -208,7 +222,7 @@ def _log_access(
     message_id: uuid.UUID | None,
 ) -> None:
     """Record why each memory surfaced, and when it was last used."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for candidate in candidates:
         memory_id = uuid.UUID(candidate.id)
         session.add(
@@ -243,7 +257,7 @@ def _apply_update(session: Session, memory: Memory, *, content: str, reason: str
             content=normalized_content,
             change_reason=reason,
             changed_by="system",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
     )
     memory.content = normalized_content
@@ -267,9 +281,12 @@ def update_memory(
     for field_name in ("memory_type", "importance_score", "state", "tags"):
         if field_name in changes and changes[field_name] is not None:
             setattr(memory, field_name, changes[field_name])
-    session.commit()
     if content_changed:
-        _enqueue_memory_embedding(memory)
+        # Flush the memory update before the unique outbox insert. This keeps
+        # edit-vs-worker-completion races ordered by the memory row lock.
+        session.flush()
+        _record_memory_embedding_job(session, memory)
+    session.commit()
     return memory
 
 
@@ -287,7 +304,7 @@ def delete_memory(session: Session, *, user_id: uuid.UUID, memory_id: uuid.UUID)
     """Soft delete, so the deletion itself is auditable."""
     memory = get_memory(session, user_id=user_id, memory_id=memory_id)
     memory.state = "deleted"
-    memory.deleted_at = datetime.now(timezone.utc)
+    memory.deleted_at = datetime.now(UTC)
     session.commit()
 
 

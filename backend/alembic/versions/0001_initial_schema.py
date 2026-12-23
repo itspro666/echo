@@ -1,12 +1,13 @@
-"""Initial schema: accounts, chat, memory engine, goals, insights, system.
+"""Initial pre-deployment schema: accounts, chat, memory, goals, insights, and durable jobs.
 
 Revision ID: 0001
 Revises:
 Create Date: 2026-12-22
 
-This revision is the schema snapshot taken from the ORM models, so the database
-and the models cannot drift on the first deploy. Later revisions are generated
-with `alembic revision --autogenerate` as usual.
+This is the single clean initial schema for ECHO's first deployment. It is built
+from the current ORM metadata, including the durable embedding outbox fields;
+there is no deployed database whose earlier schema must be preserved. Later
+revisions are generated with `alembic revision --autogenerate` as usual.
 """
 
 from collections.abc import Sequence

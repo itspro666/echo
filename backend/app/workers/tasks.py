@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import and_, or_, select
 
 from app.core.errors import NotFoundError
 from app.core.logging import get_logger
@@ -13,18 +15,223 @@ from app.workers.celery_app import celery
 
 logger = get_logger(__name__)
 
+EMBEDDING_JOB_TYPE = "memory_embedding"
+EMBEDDING_JOB_LEASE = timedelta(minutes=10)
+EMBEDDING_RETRY_BASE_SECONDS = 30
+EMBEDDING_RETRY_MAX_SECONDS = 60 * 60
 
-@celery.task(bind=True, max_retries=3, default_retry_delay=30)
-def embed_memory(self, memory_id: str, user_id: str) -> dict:
-    """Generate and store an embedding for a memory owned by the supplied user.
 
-    The owner is part of the task payload so the worker never performs an
-    unscoped memory lookup. A missing or mismatched owner is a permanent
-    not-found result, not a transient failure worth retrying.
+def _embedding_retry_delay(attempts: int) -> timedelta:
+    """Exponential retry delay, capped at one hour."""
+    exponent = min(max(attempts - 1, 0), 7)
+    seconds = min(EMBEDDING_RETRY_BASE_SECONDS * (2**exponent), EMBEDDING_RETRY_MAX_SECONDS)
+    return timedelta(seconds=seconds)
+
+
+def _get_embedding_job(session, *, job_id: uuid.UUID, user_id: uuid.UUID):
+    """Lock and return one outbox job owned by the supplied user."""
+    from app.models.system import BackgroundJob
+
+    return session.scalar(
+        select(BackgroundJob)
+        .where(
+            BackgroundJob.id == job_id,
+            BackgroundJob.user_id == user_id,
+            BackgroundJob.job_type == EMBEDDING_JOB_TYPE,
+        )
+        .with_for_update()
+    )
+
+
+def _complete_embedding_job(job, *, now: datetime | None = None) -> None:
+    now = now or datetime.now(UTC)
+    job.status = "completed"
+    job.finished_at = now
+    job.locked_at = None
+    job.dispatched_at = None
+    job.dedupe_key = None
+    job.last_error = None
+
+
+def _reschedule_embedding_job(
+    job,
+    *,
+    reason: str,
+    delay: timedelta | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Return an outbox job to the durable pending queue."""
+    now = now or datetime.now(UTC)
+    job.status = "queued"
+    job.available_at = now + (delay or _embedding_retry_delay(job.attempts))
+    job.locked_at = None
+    job.dispatched_at = None
+    job.finished_at = None
+    job.last_error = reason[:500]
+
+
+def _reschedule_embedding_job_in_new_session(
+    *, job_id: uuid.UUID, user_id: uuid.UUID, reason: str
+) -> bool:
+    session = get_session_factory()()
+    try:
+        job = _get_embedding_job(session, job_id=job_id, user_id=user_id)
+        if job is None or job.status == "completed":
+            session.rollback()
+            return False
+        _reschedule_embedding_job(job, reason=reason)
+        session.commit()
+        return True
+    except Exception:  # noqa: BLE001 - the stale-job lease is the final recovery path
+        session.rollback()
+        logger.exception("could not reschedule embedding outbox job %s", job_id)
+        return False
+    finally:
+        session.close()
+
+
+@celery.task
+def dispatch_memory_embedding_outbox(batch_size: int = 50) -> dict:
+    """Publish queued embedding jobs and recover jobs abandoned by a crashed process.
+
+    The database row is claimed before publishing. A worker can begin before the
+    dispatcher records its successful publish; conditional state transitions
+    prevent the dispatcher from overwriting a worker's processing/completed state.
     """
+    from app.core.config import settings
+    from app.models.system import BackgroundJob
+
+    if settings.ai_provider.lower() != "openai" or not settings.openai_api_key:
+        return {"status": "waiting_for_provider", "claimed": 0, "published": 0}
+
+    now = datetime.now(UTC)
+    lease_expired = now - EMBEDDING_JOB_LEASE
+    queued_and_ready = and_(
+        BackgroundJob.status == "queued",
+        BackgroundJob.available_at <= now,
+    )
+    abandoned_dispatch = and_(
+        BackgroundJob.status == "dispatching",
+        BackgroundJob.locked_at.is_not(None),
+        BackgroundJob.locked_at <= lease_expired,
+    )
+    abandoned_delivery = and_(
+        BackgroundJob.status == "dispatched",
+        BackgroundJob.dispatched_at.is_not(None),
+        BackgroundJob.dispatched_at <= lease_expired,
+    )
+    abandoned_worker = and_(
+        BackgroundJob.status == "processing",
+        BackgroundJob.locked_at.is_not(None),
+        BackgroundJob.locked_at <= lease_expired,
+    )
+
+    session = get_session_factory()()
+    claimed_jobs: list[tuple[uuid.UUID, uuid.UUID, uuid.UUID]] = []
+    try:
+        jobs = list(
+            session.scalars(
+                select(BackgroundJob)
+                .where(
+                    BackgroundJob.job_type == EMBEDDING_JOB_TYPE,
+                    or_(
+                        queued_and_ready,
+                        abandoned_dispatch,
+                        abandoned_delivery,
+                        abandoned_worker,
+                    ),
+                )
+                .order_by(BackgroundJob.available_at, BackgroundJob.created_at)
+                .limit(max(1, min(batch_size, 200)))
+                .with_for_update(skip_locked=True)
+            ).all()
+        )
+
+        for job in jobs:
+            payload = job.payload or {}
+            try:
+                memory_id = uuid.UUID(payload["memory_id"])
+                user_id = uuid.UUID(payload["user_id"])
+            except (KeyError, TypeError, ValueError, AttributeError):
+                job.status = "failed"
+                job.last_error = "invalid_embedding_job_payload"
+                job.finished_at = now
+                job.locked_at = None
+                job.dispatched_at = None
+                job.dedupe_key = None
+                continue
+
+            if job.user_id != user_id:
+                job.status = "failed"
+                job.last_error = "embedding_job_owner_mismatch"
+                job.finished_at = now
+                job.locked_at = None
+                job.dispatched_at = None
+                job.dedupe_key = None
+                continue
+
+            job.status = "dispatching"
+            job.locked_at = now
+            job.dispatched_at = None
+            job.attempts += 1
+            claimed_jobs.append((job.id, memory_id, user_id))
+
+        session.commit()
+    except Exception:
+        session.rollback()
+        logger.exception("could not claim memory embedding outbox jobs")
+        raise
+    finally:
+        session.close()
+
+    published = 0
+    publish_failed = 0
+    for job_id, memory_id, user_id in claimed_jobs:
+        try:
+            embed_memory.apply_async(
+                args=(str(memory_id), str(user_id), str(job_id)),
+                queue="embeddings",
+            )
+        except Exception as exc:  # noqa: BLE001 - keep the outbox row for a later retry
+            publish_failed += 1
+            _reschedule_embedding_job_in_new_session(
+                job_id=job_id,
+                user_id=user_id,
+                reason=f"broker_publish_failed:{type(exc).__name__}",
+            )
+            continue
+
+        update_session = get_session_factory()()
+        try:
+            job = _get_embedding_job(update_session, job_id=job_id, user_id=user_id)
+            if job is not None and job.status == "dispatching":
+                job.status = "dispatched"
+                job.dispatched_at = datetime.now(UTC)
+                job.locked_at = None
+                job.last_error = None
+            update_session.commit()
+            published += 1
+        except Exception:
+            update_session.rollback()
+            logger.exception("could not record dispatch for embedding job %s", job_id)
+        finally:
+            update_session.close()
+
+    return {
+        "status": "dispatched",
+        "claimed": len(claimed_jobs),
+        "published": published,
+        "publish_failed": publish_failed,
+    }
+
+
+@celery.task
+def embed_memory(memory_id: str, user_id: str, job_id: str) -> dict:
+    """Generate an embedding and complete its durable, user-scoped outbox job."""
     try:
         parsed_memory_id = uuid.UUID(memory_id)
         parsed_user_id = uuid.UUID(user_id)
+        parsed_job_id = uuid.UUID(job_id)
     except (AttributeError, TypeError, ValueError):
         return {"status": "invalid_request"}
 
@@ -33,6 +240,37 @@ def embed_memory(self, memory_id: str, user_id: str) -> dict:
 
     session = get_session_factory()()
     try:
+        job = _get_embedding_job(session, job_id=parsed_job_id, user_id=parsed_user_id)
+        if job is None:
+            return {"status": "not_found"}
+
+        payload = job.payload or {}
+        if (
+            payload.get("memory_id") != str(parsed_memory_id)
+            or payload.get("user_id") != str(parsed_user_id)
+        ):
+            job.status = "failed"
+            job.last_error = "embedding_task_payload_mismatch"
+            job.finished_at = datetime.now(UTC)
+            job.locked_at = None
+            job.dispatched_at = None
+            job.dedupe_key = None
+            session.commit()
+            return {"status": "invalid_request"}
+        if job.status == "completed":
+            return {"status": "already_completed"}
+        if (
+            job.status == "processing"
+            and job.locked_at is not None
+            and job.locked_at > datetime.now(UTC) - EMBEDDING_JOB_LEASE
+        ):
+            return {"status": "already_processing"}
+
+        job.status = "processing"
+        job.locked_at = datetime.now(UTC)
+        job.dispatched_at = None
+        session.commit()
+
         try:
             memory = get_memory(
                 session,
@@ -40,16 +278,22 @@ def embed_memory(self, memory_id: str, user_id: str) -> dict:
                 memory_id=parsed_memory_id,
             )
         except NotFoundError:
-            # Do not reveal whether the ID exists for another user.
+            job = _get_embedding_job(session, job_id=parsed_job_id, user_id=parsed_user_id)
+            if job is not None:
+                _complete_embedding_job(job)
+                session.commit()
             return {"status": "not_found"}
 
         source_content = memory.content
-        # Release the read transaction while the external embedding request runs.
         session.commit()
 
         vector = _safe_embedding(source_content)
         if vector is None:
-            return {"status": "skipped", "reason": "no embedding provider configured"}
+            job = _get_embedding_job(session, job_id=parsed_job_id, user_id=parsed_user_id)
+            if job is not None and job.status != "completed":
+                _reschedule_embedding_job(job, reason="embedding_provider_unavailable")
+                session.commit()
+            return {"status": "retry_scheduled"}
 
         try:
             saved = save_embedding_if_content_unchanged(
@@ -60,18 +304,62 @@ def embed_memory(self, memory_id: str, user_id: str) -> dict:
                 embedding=vector,
             )
         except NotFoundError:
+            job = _get_embedding_job(session, job_id=parsed_job_id, user_id=parsed_user_id)
+            if job is not None:
+                _complete_embedding_job(job)
+                session.commit()
             return {"status": "not_found"}
 
-        if not saved:
+        job = _get_embedding_job(session, job_id=parsed_job_id, user_id=parsed_user_id)
+        if job is None:
             session.rollback()
-            return {"status": "stale"}
+            return {"status": "job_not_found"}
+        if job.status == "completed":
+            session.commit()
+            return {"status": "already_completed"}
 
+        if saved:
+            _complete_embedding_job(job)
+            session.commit()
+            return {"status": "embedded", "memory_id": str(parsed_memory_id)}
+
+        try:
+            latest_memory = get_memory(
+                session,
+                user_id=parsed_user_id,
+                memory_id=parsed_memory_id,
+            )
+        except NotFoundError:
+            _complete_embedding_job(job)
+            session.commit()
+            return {"status": "discarded"}
+
+        if latest_memory.state in ("active", "candidate") and latest_memory.deleted_at is None:
+            _reschedule_embedding_job(
+                job,
+                reason="memory_content_changed_during_embedding",
+                delay=timedelta(seconds=5),
+            )
+            session.commit()
+            return {"status": "retry_scheduled"}
+
+        _complete_embedding_job(job)
         session.commit()
-        return {"status": "embedded", "memory_id": str(parsed_memory_id)}
-    except Exception as exc:  # noqa: BLE001 - transient errors are retried by Celery
+        return {"status": "discarded"}
+
+    except Exception as exc:  # noqa: BLE001 - the database outbox owns retries
         session.rollback()
-        logger.warning("embedding failed for memory %s", parsed_memory_id)
-        raise self.retry(exc=exc) from exc
+        logger.warning(
+            "embedding worker failed for memory %s (%s)",
+            parsed_memory_id,
+            type(exc).__name__,
+        )
+        _reschedule_embedding_job_in_new_session(
+            job_id=parsed_job_id,
+            user_id=parsed_user_id,
+            reason=f"embedding_failed:{type(exc).__name__}",
+        )
+        return {"status": "retry_scheduled"}
     finally:
         session.close()
 
@@ -101,7 +389,7 @@ def consolidate_memories() -> dict:
 
     session = get_session_factory()()
     try:
-        cutoff = datetime.now(timezone.utc).timestamp() - settings.memory_retention_days * 86400
+        cutoff = datetime.now(UTC).timestamp() - settings.memory_retention_days * 86400
         archived = 0
         for memory in session.scalars(
             select(Memory).where(Memory.state == "active", Memory.expires_at.is_not(None))
@@ -143,7 +431,7 @@ def build_user_export(self, request_id: str) -> dict:
         request.status = "processing"
         session.commit()
         request.status = "ready"
-        request.completed_at = datetime.now(timezone.utc)
+        request.completed_at = datetime.now(UTC)
         session.commit()
         return {"status": "ready", "request_id": request_id}
     finally:
