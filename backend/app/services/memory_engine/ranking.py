@@ -60,23 +60,18 @@ def rank_memories(
     return usable[:limit]
 
 
-def deduplicate(
-    candidates: list[MemoryCandidate], *, threshold: float = 0.92
-) -> list[MemoryCandidate]:
-    """Suppress near-identical candidates without erasing stored records.
+def deduplicate(candidates: list[MemoryCandidate]) -> list[MemoryCandidate]:
+    """Suppress exact token-equivalent candidates without erasing stored records.
 
-    Only candidates of the same memory type can collapse. Conflicting polarity
-    is treated as meaningful history, not a duplicate.
+    Only candidates of the same memory type can collapse. Matching is
+    intentionally conservative: differing content-bearing tokens are retained
+    as separate history until a reviewed consolidation policy exists.
     """
     kept: list[MemoryCandidate] = []
     for candidate in sorted(candidates, key=lambda item: item.score, reverse=True):
         duplicate = any(
             candidate.memory_type == other.memory_type
-            and is_duplicate_content(
-                candidate.content,
-                other.content,
-                threshold=threshold,
-            )
+            and is_duplicate_content(candidate.content, other.content)
             for other in kept
         )
         if not duplicate:
@@ -84,48 +79,22 @@ def deduplicate(
     return kept
 
 
-def is_duplicate_content(
-    left: str,
-    right: str,
-    *,
-    threshold: float = 0.92,
-    semantic_similarity: float | None = None,
-) -> bool:
-    """Apply the shared conservative duplicate rule used by writes and reads.
-
-    Exact normalized text and very-high lexical overlap are sufficient. A
-    semantic match is accepted only when there is also meaningful lexical
-    overlap. Contrasting negation is always preserved as a separate memory.
-    """
-    left_normalized = normalize_memory_text(left)
-    right_normalized = normalize_memory_text(right)
-    if not left_normalized or not right_normalized:
+def is_duplicate_content(left: str, right: str) -> bool:
+    """Match only the same content-bearing tokens and preserve negated facts."""
+    left_tokens = _tokens(left)
+    right_tokens = _tokens(right)
+    if not left_tokens or not right_tokens:
         return False
-    if left_normalized == right_normalized:
-        return True
     if bool(_NEGATION_PATTERN.search(left.lower())) != bool(
         _NEGATION_PATTERN.search(right.lower())
     ):
         return False
-
-    left_tokens = _tokens(left)
-    right_tokens = _tokens(right)
-    if len(left_tokens) < 2 or len(right_tokens) < 2:
-        return False
-
-    lexical_similarity = jaccard(left, right)
-    if lexical_similarity >= threshold:
-        return True
-    return (
-        semantic_similarity is not None
-        and semantic_similarity >= threshold
-        and lexical_similarity >= 0.55
-    )
+    return left_tokens == right_tokens
 
 
 def normalize_memory_text(content: str) -> str:
-    """Normalize casing and punctuation for exact duplicate checks."""
-    return " ".join(_tokens(content))
+    """Return a stable token-set representation for display and comparison."""
+    return " ".join(sorted(_tokens(content)))
 
 
 def _tokens(content: str) -> set[str]:
