@@ -12,7 +12,7 @@ This is an audit, not a claim that Goal 1 is complete.
 
 ## Findings
 
-### P0 — Background embedding task cannot load a memory with its current lookup
+### Resolved in PR #4 — Owner-scoped embedding worker lookup
 
 **Evidence:** `backend/app/workers/tasks.py`, `embed_memory`; `backend/app/services/memory_service.py`, `get_memory`.
 
@@ -20,7 +20,7 @@ The worker calls `get_memory(session, user_id=None, ...)`, but `get_memory` alwa
 
 **Impact:** If this task is invoked, embedding work will fail rather than process the memory. The task currently accepts only a memory ID, so the correct ownership context is not carried into the lookup.
 
-**Recommended correction:** Make the worker task receive both the memory ID and owning user ID, validate both, and use the existing user-scoped lookup. Update every enqueue/call site and add a regression test proving a mismatched user cannot embed another user's memory. Do not weaken the service lookup to allow unscoped reads.
+**Resolution in PR #4:** Embedding jobs now carry both the memory ID and owner ID. The worker validates both and uses the existing user-scoped lookup; mismatched owners are rejected. The service lookup remains owner-scoped.
 
 ### Resolved in PR #10 — Provider-assisted memory extraction
 
