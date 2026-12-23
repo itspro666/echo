@@ -2,12 +2,12 @@
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-import re
+from re import compile as re_compile
 
 from app.services.memory_engine.scoring import retrieval_score
 
 
-_TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
+_TOKEN_PATTERN = re_compile(r"[a-z0-9]+")
 _STOP_WORDS = {
     "a",
     "am",
