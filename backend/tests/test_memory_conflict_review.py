@@ -391,3 +391,87 @@ def test_disputed_memory_cannot_join_a_second_conflict_pair():
         )
 
     session.commit.assert_not_called()
+
+
+
+def test_reviewed_state_cannot_be_set_through_generic_update(monkeypatch):
+    user_id = uuid.uuid4()
+    memory = make_memory(user_id=user_id, content="I live in Delhi")
+    session = MagicMock()
+    monkeypatch.setattr(
+        memory_service,
+        "get_memory",
+        lambda *_args, **_kwargs: memory,
+    )
+
+    with pytest.raises(ConflictError, match="reviewed conflict workflow"):
+        memory_service.update_memory(
+            session,
+            user_id=user_id,
+            memory_id=memory.id,
+            changes={"state": "superseded"},
+        )
+
+    assert memory.state == "active"
+    session.commit.assert_not_called()
+
+
+def test_disputed_memory_cannot_be_edited_through_generic_update(monkeypatch):
+    user_id = uuid.uuid4()
+    memory = make_memory(
+        user_id=user_id,
+        content="I live in Delhi",
+        verification_status="disputed",
+    )
+    session = MagicMock()
+    monkeypatch.setattr(
+        memory_service,
+        "get_memory",
+        lambda *_args, **_kwargs: memory,
+    )
+
+    with pytest.raises(ConflictError, match="resolve the memory conflict"):
+        memory_service.update_memory(
+            session,
+            user_id=user_id,
+            memory_id=memory.id,
+            changes={"content": "I now live in Bengaluru"},
+        )
+
+    assert memory.content == "I live in Delhi"
+    session.commit.assert_not_called()
+
+
+def test_list_memory_versions_checks_owner_and_orders_history(monkeypatch):
+    user_id = uuid.uuid4()
+    memory = make_memory(user_id=user_id, content="I live in Bengaluru")
+    first = MemoryVersion(
+        id=uuid.uuid4(),
+        memory_id=memory.id,
+        version=1,
+        content=memory.content,
+        change_reason="created",
+        changed_by="system",
+        source_message_id=memory.source_message_id,
+        source_conversation_id=memory.source_conversation_id,
+        created_at=NOW,
+    )
+    session = MagicMock()
+    session.scalars.return_value.all.return_value = [first]
+    monkeypatch.setattr(
+        memory_service,
+        "get_memory",
+        lambda _session, *, user_id: memory,
+    )
+
+    versions = memory_service.list_memory_versions(
+        session,
+        user_id=user_id,
+        memory_id=memory.id,
+    )
+
+    assert versions == [first]
+    sql = str(session.scalars.call_args.args[0].compile())
+    assert "memories.user_id" in sql
+    assert "memory_versions.memory_id" in sql
+    assert "ORDER BY memory_versions.version" in sql
