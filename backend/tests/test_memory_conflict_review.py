@@ -277,7 +277,7 @@ def test_keep_both_is_an_explicit_user_confirmation():
     session.commit.assert_called_once()
 
 
-def test_disputed_memories_are_not_confirmed_individually():
+def test_disputed_memories_are_not_confirmed_individually(monkeypatch):
     user_id = uuid.uuid4()
     memory = make_memory(
         user_id=user_id,
@@ -285,17 +285,17 @@ def test_disputed_memories_are_not_confirmed_individually():
         verification_status="disputed",
     )
     session = MagicMock()
-    monkeypatch_memory = memory_service.get_memory
-    memory_service.get_memory = lambda *_args, **_kwargs: memory
-    try:
-        with pytest.raises(ConflictError, match="resolve the related memory conflict"):
-            memory_service.confirm_memory(
-                session,
-                user_id=user_id,
-                memory_id=memory.id,
-            )
-    finally:
-        memory_service.get_memory = monkeypatch_memory
+    monkeypatch.setattr(
+        memory_service,
+        "get_memory",
+        lambda *_args, **_kwargs: memory,
+    )
+    with pytest.raises(ConflictError, match="resolve the related memory conflict"):
+        memory_service.confirm_memory(
+            session,
+            user_id=user_id,
+            memory_id=memory.id,
+        )
 
     session.commit.assert_not_called()
 
