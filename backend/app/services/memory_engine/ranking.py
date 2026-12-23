@@ -153,23 +153,23 @@ def is_duplicate_content(left: str, right: str) -> bool:
 
 
 def normalize_memory_text(content: str) -> str:
-    """Return a stable token-set representation for display and comparison."""
-    return " ".join(sorted(_tokens(content)))
+    """Return a stable ordered-token representation for duplicate comparison."""
+    return " ".join(_tokens(content))
 
 
-def _tokens(content: str) -> set[str]:
+def _tokens(content: str) -> list[str]:
     normalized = content.lower().replace("’", "'")
-    return {
+    return [
         token
         for token in _TOKEN_PATTERN.findall(normalized)
         if token not in _STOP_WORDS
-    }
+    ]
 
 
 def jaccard(left: str, right: str) -> float:
     """Token overlap between two strings, in [0, 1]."""
-    a = _tokens(left)
-    b = _tokens(right)
+    a = set(_tokens(left))
+    b = set(_tokens(right))
     if not a or not b:
         return 0.0
     return len(a & b) / len(a | b)
