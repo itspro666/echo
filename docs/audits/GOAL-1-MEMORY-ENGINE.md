@@ -14,11 +14,11 @@ This is an audit, not a claim that Goal 1 is complete.
 
 ### Resolved in PR #4 — Owner-scoped embedding worker lookup
 
-**Evidence:** `backend/app/workers/tasks.py`, `embed_memory`; `backend/app/services/memory_service.py`, `get_memory`.
+**Original evidence:** `backend/app/workers/tasks.py`, `embed_memory`; `backend/app/services/memory_service.py`, `get_memory`.
 
 The worker calls `get_memory(session, user_id=None, ...)`, but `get_memory` always filters by both `Memory.id` and `Memory.user_id`. A memory row has a non-null user ID, so this lookup cannot match a normal memory. The worker catches the resulting exception and retries it.
 
-**Impact:** If this task is invoked, embedding work will fail rather than process the memory. The task currently accepts only a memory ID, so the correct ownership context is not carried into the lookup.
+**Original impact:** If this task is invoked, embedding work will fail rather than process the memory. The task currently accepts only a memory ID, so the correct ownership context is not carried into the lookup.
 
 **Resolution in PR #4:** Embedding jobs now carry both the memory ID and owner ID. The worker validates both and uses the existing user-scoped lookup; mismatched owners are rejected. The service lookup remains owner-scoped.
 
@@ -47,11 +47,11 @@ The task currently archives expired active memories. It does not merge duplicate
 
 ### Resolved in PR #6 — Memory edits invalidate stale embeddings
 
-**Evidence:** `backend/app/services/memory_service.py`, `update_memory` and `_apply_update`.
+**Original evidence:** `backend/app/services/memory_service.py`, `update_memory` and `_apply_update`.
 
 When a user changes memory content, the service updates the text and writes a version row, but it does not invalidate or regenerate the existing embedding. The vector can therefore describe the previous content while lexical search uses the new content.
 
-**Impact:** Hybrid retrieval can rank a changed memory based on semantically stale vector data.
+**Original impact:** Hybrid retrieval can rank a changed memory based on semantically stale vector data.
 
 **Resolution in PR #6:** Content edits clear the stale embedding and enqueue a user-scoped job through the durable lifecycle. Workers verify that source content is unchanged before saving a vector, so an old result cannot overwrite a newer edit.
 
