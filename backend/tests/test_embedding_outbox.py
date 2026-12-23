@@ -78,9 +78,7 @@ def test_dispatcher_claims_jobs_with_skip_locked_and_recovers_broker_failure(mon
     }
     assert job.status == "queued"
     assert job.last_error == "broker_publish_failed:RuntimeError"
-    assert rescheduled == [
-        (job.id, job.user_id, "broker_publish_failed:RuntimeError")
-    ]
+    assert rescheduled == [(job.id, job.user_id, "broker_publish_failed:RuntimeError")]
     publish.assert_called_once_with(
         args=(
             job.payload["memory_id"],

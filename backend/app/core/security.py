@@ -10,7 +10,7 @@ import hashlib
 import hmac
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
@@ -34,13 +34,9 @@ def hash_password(password: str) -> str:
     key = hashlib.scrypt(
         password.encode("utf-8"), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P, dklen=KEY_BYTES
     )
-    return "scrypt${}${}${}${}${}".format(
-        SCRYPT_N,
-        SCRYPT_R,
-        SCRYPT_P,
-        base64.b64encode(salt).decode(),
-        base64.b64encode(key).decode(),
-    )
+    salt_b64 = base64.b64encode(salt).decode()
+    key_b64 = base64.b64encode(key).decode()
+    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt_b64}${key_b64}"
 
 
 def verify_password(password: str, stored: str) -> bool:
@@ -70,7 +66,7 @@ def _encode(payload: dict[str, Any]) -> str:
 
 def create_access_token(user_id: uuid.UUID, *, extra: dict | None = None) -> str:
     """Short-lived token carrying the subject and a token type."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     payload = {
         "sub": str(user_id),
         "type": "access",
@@ -85,7 +81,7 @@ def create_access_token(user_id: uuid.UUID, *, extra: dict | None = None) -> str
 
 def create_refresh_token(user_id: uuid.UUID) -> tuple[str, str, datetime]:
     """Return (token, jti, expires_at) for a refresh token."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires_at = now + timedelta(days=settings.refresh_token_days)
     jti = str(uuid.uuid4())
     token = _encode(

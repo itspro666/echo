@@ -77,7 +77,11 @@ def test_create_memory_records_outbox_job_in_same_transaction(monkeypatch):
     )
 
     assert memory.embedding is None
-    assert len([row for row in session.added if isinstance(row, MemoryVersion)]) == 1
+    # Versions are written through the relationship, so they arrive with the
+    # memory in the same flush rather than as a separate session.add call.
+    assert len(memory.versions) == 1
+    assert memory.versions[0].change_reason == "created"
+    assert memory.versions[0].content == memory.content
     assert session.events == ["flush", "outbox_insert", "commit"]
     assert queue_events == [(memory.id, memory.user_id)]
 
@@ -112,9 +116,10 @@ def test_content_edit_invalidates_vector_and_records_outbox_atomically(monkeypat
     assert updated.embedding is None
     assert updated.verification_status == "user_corrected"
     assert updated.confidence_score >= 0.95
-    version_rows = [row for row in session.added if isinstance(row, MemoryVersion)]
+    version_rows = memory.versions
     assert len(version_rows) == 1
     assert version_rows[0].content == updated.content
+    assert version_rows[0].change_reason == "user_edit"
     assert session.events == ["flush", "outbox_insert", "commit"]
     assert queue_events == [(memory.id, memory.user_id)]
 
@@ -238,9 +243,7 @@ def test_embedding_save_rejects_stale_content_and_missing_owner():
 def test_safe_embedding_uses_a_fresh_event_loop(monkeypatch):
     from app.services import chat_service
 
-    provider = SimpleNamespace(
-        generate_embedding=AsyncMock(return_value=[0.1, 0.2, 0.3])
-    )
+    provider = SimpleNamespace(generate_embedding=AsyncMock(return_value=[0.1, 0.2, 0.3]))
     monkeypatch.setattr(chat_service.settings, "openai_api_key", "test-api-key")
     monkeypatch.setattr(chat_service, "get_embedding_provider", lambda: provider)
 

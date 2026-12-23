@@ -1,7 +1,7 @@
 """Registration, login and token lifecycle."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -56,7 +56,7 @@ def register_user(
             consent_type="terms_of_service",
             granted=accepted_terms,
             policy_version="1.0",
-            recorded_at=datetime.now(timezone.utc),
+            recorded_at=datetime.now(UTC),
             context={"source": "registration"},
         )
     )
@@ -66,7 +66,7 @@ def register_user(
             action="user.registered",
             resource_type="user",
             resource_id=str(user.id),
-            occurred_at=datetime.now(timezone.utc),
+            occurred_at=datetime.now(UTC),
             metadata_json={},
         )
     )
@@ -86,8 +86,9 @@ def authenticate(session: Session, *, email: str, password: str) -> User:
     return user
 
 
-def issue_tokens(session: Session, user: User, *, user_agent: str | None = None,
-                 ip_address: str | None = None) -> dict:
+def issue_tokens(
+    session: Session, user: User, *, user_agent: str | None = None, ip_address: str | None = None
+) -> dict:
     """Create an access/refresh pair and store only the refresh hash."""
     access = create_access_token(user.id)
     refresh, _jti, expires_at = create_refresh_token(user.id)
@@ -95,7 +96,7 @@ def issue_tokens(session: Session, user: User, *, user_agent: str | None = None,
         RefreshToken(
             user_id=user.id,
             token_hash=token_fingerprint(refresh),
-            issued_at=datetime.now(timezone.utc),
+            issued_at=datetime.now(UTC),
             expires_at=expires_at,
             user_agent=(user_agent or "")[:300] or None,
             ip_address=ip_address,
@@ -114,7 +115,7 @@ def rotate_refresh_token(session: Session, refresh_token: str) -> dict:
     """Exchange a valid refresh token for a new pair, revoking the old one."""
     fingerprint = token_fingerprint(refresh_token)
     stored = session.scalar(select(RefreshToken).where(RefreshToken.token_hash == fingerprint))
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if stored is None or stored.revoked_at is not None or stored.expires_at < now:
         raise AuthenticationError("refresh token is not valid")
     stored.revoked_at = now
@@ -128,13 +129,13 @@ def revoke_refresh_token(session: Session, refresh_token: str) -> None:
     fingerprint = token_fingerprint(refresh_token)
     stored = session.scalar(select(RefreshToken).where(RefreshToken.token_hash == fingerprint))
     if stored is not None and stored.revoked_at is None:
-        stored.revoked_at = datetime.now(timezone.utc)
+        stored.revoked_at = datetime.now(UTC)
         session.commit()
 
 
 def purge_expired_tokens(session: Session) -> int:
     """Delete refresh tokens that expired more than a day ago."""
-    cutoff = datetime.now(timezone.utc) - timedelta(days=1)
+    cutoff = datetime.now(UTC) - timedelta(days=1)
     expired = session.scalars(select(RefreshToken).where(RefreshToken.expires_at < cutoff)).all()
     for token in expired:
         session.delete(token)

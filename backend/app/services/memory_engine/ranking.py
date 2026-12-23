@@ -86,10 +86,10 @@ def normalize_memory_text(content: str) -> str:
 def _tokens(content: str) -> list[str]:
     normalized = content.lower().replace("’", "'")
     cleaned = "".join(
-        character if character.isalnum() or character == "'" else " "
-        for character in normalized
+        character if character.isalnum() or character == "'" else " " for character in normalized
     )
     return cleaned.split()
+
 
 def jaccard(left: str, right: str) -> float:
     """Token overlap between two strings, in [0, 1]."""

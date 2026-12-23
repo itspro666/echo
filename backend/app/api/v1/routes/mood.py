@@ -1,6 +1,6 @@
 """Mood journal: self-reported entries only."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -25,7 +25,7 @@ def log_mood(
         mood_score=payload.mood_score,
         emotion_label=payload.emotion_label,
         user_note=payload.user_note,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     session.add(entry)
     session.commit()

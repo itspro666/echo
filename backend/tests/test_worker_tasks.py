@@ -172,7 +172,6 @@ def test_embed_memory_rejects_invalid_ids_without_opening_session(monkeypatch):
     session_factory.assert_not_called()
 
 
-
 def test_embed_memory_ignores_duplicate_delivery_while_active_worker_holds_lease(monkeypatch):
     memory_id = uuid.uuid4()
     user_id = uuid.uuid4()

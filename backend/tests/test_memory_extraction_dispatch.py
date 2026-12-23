@@ -130,8 +130,6 @@ def test_extraction_dispatcher_reschedules_failed_broker_publish(monkeypatch):
         "published": 0,
         "publish_failed": 1,
     }
-    assert rescheduled == [
-        (job.id, job.user_id, "broker_publish_failed:RuntimeError")
-    ]
+    assert rescheduled == [(job.id, job.user_id, "broker_publish_failed:RuntimeError")]
     session.commit.assert_called_once()
     session.close.assert_called_once()

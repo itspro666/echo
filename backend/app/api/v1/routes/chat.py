@@ -100,7 +100,9 @@ def chat(
 ):
     """One request in, one grounded answer out."""
     conversation = chat_service.get_or_create_conversation(
-        session, user_id=user.id, conversation_id=payload.conversation_id,
+        session,
+        user_id=user.id,
+        conversation_id=payload.conversation_id,
         first_message=payload.message,
     )
     user_row, memories, messages = chat_service.prepare_turn(
@@ -142,7 +144,9 @@ def chat_stream(
 ):
     """Server-sent events: token deltas, then a final metadata event."""
     conversation = chat_service.get_or_create_conversation(
-        session, user_id=user.id, conversation_id=payload.conversation_id,
+        session,
+        user_id=user.id,
+        conversation_id=payload.conversation_id,
         first_message=payload.message,
     )
     user_row, memories, messages = chat_service.prepare_turn(

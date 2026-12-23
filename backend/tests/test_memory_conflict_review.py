@@ -46,6 +46,27 @@ def session_for(*memories: Memory) -> MagicMock:
     return session
 
 
+def mark_flagged(current: Memory, previous: Memory) -> None:
+    """Mirror `flag_memory_conflict`: both disputed and mutually linked.
+
+    Resolution only accepts a pair the user has already flagged, so tests that
+    exercise a resolution have to arrive with that review event in place.
+    """
+    for record, other in ((current, previous), (previous, current)):
+        record.verification_status = "disputed"
+        record.versions.append(
+            MemoryVersion(
+                memory_id=record.id,
+                version=1,
+                content=record.content,
+                change_reason="conflict_flagged",
+                changed_by="user",
+                related_memory_id=other.id,
+                created_at=NOW,
+            )
+        )
+
+
 def added_versions(session: MagicMock) -> list[MemoryVersion]:
     return [
         call.args[0]
@@ -205,9 +226,13 @@ def test_supersession_requires_both_records_to_be_disputed():
     user_id = uuid.uuid4()
     current = make_memory(user_id=user_id, content="I live in Bengaluru")
     previous = make_memory(user_id=user_id, content="I live in Delhi")
+    mark_flagged(current, previous)
+    # Linked, but only one side is still disputed: the pair is no longer an open
+    # conflict, so a second resolution must be refused.
+    previous.verification_status = "user_confirmed"
     session = session_for(current, previous)
 
-    with pytest.raises(ConflictError, match="both memories must be disputed"):
+    with pytest.raises(ConflictError, match="not a linked unresolved conflict pair"):
         memory_service.resolve_memory_conflict(
             session,
             user_id=user_id,
@@ -221,16 +246,9 @@ def test_supersession_requires_both_records_to_be_disputed():
 
 def test_supersede_related_preserves_old_content_and_links_the_replacement():
     user_id = uuid.uuid4()
-    current = make_memory(
-        user_id=user_id,
-        content="I currently live in Bengaluru",
-        verification_status="disputed",
-    )
-    previous = make_memory(
-        user_id=user_id,
-        content="I live in Delhi",
-        verification_status="disputed",
-    )
+    current = make_memory(user_id=user_id, content="I currently live in Bengaluru")
+    previous = make_memory(user_id=user_id, content="I live in Delhi")
+    mark_flagged(current, previous)
     session = session_for(current, previous)
 
     result = memory_service.resolve_memory_conflict(
@@ -267,16 +285,9 @@ def test_supersede_related_preserves_old_content_and_links_the_replacement():
 
 def test_keep_both_is_an_explicit_user_confirmation():
     user_id = uuid.uuid4()
-    first = make_memory(
-        user_id=user_id,
-        content="I work remotely",
-        verification_status="disputed",
-    )
-    second = make_memory(
-        user_id=user_id,
-        content="I work from the Bengaluru office",
-        verification_status="disputed",
-    )
+    first = make_memory(user_id=user_id, content="I work remotely")
+    second = make_memory(user_id=user_id, content="I work from the Bengaluru office")
+    mark_flagged(first, second)
     session = session_for(first, second)
 
     memory_service.resolve_memory_conflict(
@@ -391,7 +402,6 @@ def test_disputed_memory_cannot_join_a_second_conflict_pair():
         )
 
     session.commit.assert_not_called()
-
 
 
 def test_reviewed_state_cannot_be_set_through_generic_update(monkeypatch):

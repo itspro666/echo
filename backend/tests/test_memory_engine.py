@@ -48,9 +48,7 @@ def test_cosine_similarity_bounds():
 
 
 def test_retrieval_score_is_bounded():
-    score = retrieval_score(
-        similarity=1.0, created_at=NOW, importance=1.0, confidence=1.0, now=NOW
-    )
+    score = retrieval_score(similarity=1.0, created_at=NOW, importance=1.0, confidence=1.0, now=NOW)
     assert 0.0 <= score <= 1.0
     assert score > 0.95
 
