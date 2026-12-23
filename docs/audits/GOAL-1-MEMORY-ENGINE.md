@@ -101,4 +101,5 @@ The memory-engine tests cover scoring, pure ranking, dedup helper behavior, and 
 ## Status
 
 - [x] Goal 1 baseline code audit and defect inventory documented.
+- [x] Require owner-scoped memory embedding jobs and reject mismatched owners — [PR #4](https://github.com/itspro666/echo/pull/4), merged as `c67816262d32eaf9b1f3a0bf255bf148d761cd5c`.
 - [ ] Goal 1 product acceptance criteria remain open.
