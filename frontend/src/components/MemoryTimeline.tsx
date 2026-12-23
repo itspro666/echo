@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 
 import type { Memory, MemoryVersion } from "../lib/types";
 import {
@@ -39,11 +39,11 @@ const TYPE_STYLES: Record<TimelineEvent["type"], string> = {
 export default function MemoryTimeline({ memory, versions, isLoading, isError, onClose }: Props) {
   const [filter, setFilter] = useState<TimelineFilter>("all");
   const [expanded, setExpanded] = useState(false);
+  const eventListId = useId();
 
   const events = useMemo(() => buildTimeline(versions), [versions]);
   const visible = useMemo(() => filterEvents(events, filter), [events, filter]);
   const shown = expanded ? visible : visible.slice(-MAX_VISIBLE_EVENTS);
-  const hiddenCount = visible.length - shown.length;
 
   return (
     <section className="card space-y-3" aria-label="Memory timeline">
@@ -95,13 +95,20 @@ export default function MemoryTimeline({ memory, versions, isLoading, isError, o
         <p className="text-sm text-ink-500">No events match this filter.</p>
       )}
 
-      {hiddenCount > 0 && (
-        <button className="btn-ghost" onClick={() => setExpanded(true)}>
-          Show all {visible.length} events
+      {visible.length > MAX_VISIBLE_EVENTS && (
+        <button
+          className="btn-ghost"
+          // The button stays mounted so the state it reports stays reachable:
+          // a control that vanished after expanding could never announce "expanded".
+          aria-expanded={expanded}
+          aria-controls={eventListId}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? `Show latest ${MAX_VISIBLE_EVENTS} events` : `Show all ${visible.length} events`}
         </button>
       )}
 
-      <ol className="space-y-3">
+      <ol id={eventListId} className="space-y-3">
         {shown.map((event) => (
           <li key={event.id} className="border-t border-ink-100 pt-3">
             <div className="flex flex-wrap items-center gap-2 text-sm">
