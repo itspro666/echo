@@ -249,6 +249,13 @@ def embed_memory(memory_id: str, user_id: str, job_id: str) -> dict:
             payload.get("memory_id") != str(parsed_memory_id)
             or payload.get("user_id") != str(parsed_user_id)
         ):
+            job.status = "failed"
+            job.last_error = "embedding_task_payload_mismatch"
+            job.finished_at = datetime.now(timezone.utc)
+            job.locked_at = None
+            job.dispatched_at = None
+            job.dedupe_key = None
+            session.commit()
             return {"status": "invalid_request"}
         if job.status == "completed":
             return {"status": "already_completed"}
@@ -277,7 +284,7 @@ def embed_memory(memory_id: str, user_id: str, job_id: str) -> dict:
         vector = _safe_embedding(source_content)
         if vector is None:
             job = _get_embedding_job(session, job_id=parsed_job_id, user_id=parsed_user_id)
-            if job is not None:
+            if job is not None and job.status != "completed":
                 _reschedule_embedding_job(job, reason="embedding_provider_unavailable")
                 session.commit()
             return {"status": "retry_scheduled"}
