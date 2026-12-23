@@ -14,8 +14,8 @@ schema change; nothing is altered by hand.
 | `audit_events` | append-only security trail | `user_id` (nullable) |
 | `conversations` | chat threads | `user_id` |
 | `messages` | turns, with token counts and JSONB metadata | `conversation_id`, `user_id` |
-| `memories` | the durable facts, with vector embedding | `user_id`, `source_message_id` |
-| `memory_versions` | content revisions and duplicate-source observations, with reason, actor and source provenance | `memory_id`, optional `source_message_id` and `source_conversation_id` |
+| `memories` | durable facts, vector embedding, verification state and optional supersession pointer | `user_id`, `source_message_id`, `superseded_by_memory_id` |
+| `memory_versions` | content revisions, duplicate observations and user-reviewed conflict events, with source and related-memory references | `memory_id`, optional `source_message_id`, `source_conversation_id`, `related_memory_id` |
 | `memory_entities` | people, projects, topics | `user_id` |
 | `memory_relationships` | typed edges between entities | `source_entity_id`, `target_entity_id` |
 | `memory_access_logs` | why a memory was retrieved | `memory_id`, `message_id` |
@@ -36,6 +36,8 @@ schema change; nothing is altered by hand.
   lexical half of hybrid retrieval.
 - `ix_memories_user_state`, `ix_memories_user_type`, `ix_memories_user_importance`
   — the Memory Center's filter paths.
+- `ix_memories_superseded_by_memory_id` and `ix_memory_versions_related_memory_id`
+  — explicit supersession links and auditable conflict-review history.
 - `ix_messages_conversation_created` — message history in order.
 - `ix_memory_relationships_edge` — unique edge per (user, source, target, type).
 - `ix_background_jobs_dispatch` — ready outbox work by type, status, and next available time.
@@ -47,6 +49,31 @@ Adding a memory type, provider or language must not require a schema change. The
 allowed values live in `MEMORY_TYPES` in `app/models/memory.py` and are validated
 in the service layer; the column stays a `varchar`. This keeps relational
 integrity (foreign keys, checks on scores) without freezing the taxonomy.
+
+## User-reviewed conflict and supersession history
+
+A memory may be flagged as `disputed` only through an authenticated, user-initiated
+review of a pair of same-type, same-owner memories. The flag operation retains
+both memory rows and their source references, lowers their confidence while
+unresolved, and adds a `memory_versions` event for each side with a
+`related_memory_id` pointing to the other record.
+
+The user resolves the pair explicitly:
+
+- `keep_both` marks both records user-confirmed and active.
+- `supersede_related` keeps the memory identified by the route as the current
+  fact, marks the related record `superseded`, and stores the selected
+  replacement in `memories.superseded_by_memory_id`.
+
+Both decisions append source-preserving version events. A superseded memory's
+content and original source IDs are not overwritten or deleted. The
+`GET /api/v1/memories/{memory_id}/versions` endpoint exposes version events,
+their source IDs, and the related memory ID to the owning user. Unresolved
+disputed memories are excluded from retrieval and automatic duplicate targets,
+but remain visible in the Memory Center for user review.
+
+The workflow does not infer contradictions or merge paraphrases automatically.
+The user selects the pair and confirms the resolution.
 
 ## Embedding dimension
 
