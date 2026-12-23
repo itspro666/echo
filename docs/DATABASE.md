@@ -24,7 +24,7 @@ schema change; nothing is altered by hand.
 | `user_settings` | timezone, language, memory switches, provider | `user_id` (unique) |
 | `subscriptions` | plan and billing state | `user_id` |
 | `api_usage` | tokens per user per day per model | `user_id` |
-| `background_jobs` | queued task state and errors | `user_id` |
+| `background_jobs` | transactional outbox, dispatch leases, retries, and task errors | `user_id`, unique active-job `dedupe_key` |
 | `notifications` | user-facing notices | `user_id` |
 | `data_export_requests` | export queue and result | `user_id` |
 
@@ -38,6 +38,8 @@ schema change; nothing is altered by hand.
   — the Memory Center's filter paths.
 - `ix_messages_conversation_created` — message history in order.
 - `ix_memory_relationships_edge` — unique edge per (user, source, target, type).
+- `ix_background_jobs_dispatch` — ready outbox work by type, status, and next available time.
+- `uq_background_jobs_dedupe_key` — prevents multiple active embedding jobs for one memory.
 
 ## Why memory_type is a string, not an enum
 
@@ -52,6 +54,26 @@ integrity (foreign keys, checks on scores) without freezing the taxonomy.
 validates every returned vector against that number and raises a clear error on
 mismatch. Changing embedding model means: new column dimension, new migration,
 and a backfill job — documented here rather than discovered in production.
+
+## Durable embedding outbox
+
+Memory creation and content edits write a `memory_embedding` row into
+`background_jobs` in the same database transaction as the memory change.
+Celery Beat asks the dispatcher to publish ready rows every 30 seconds; the
+dispatcher claims rows with `FOR UPDATE SKIP LOCKED` before sending them to
+the `embeddings` queue.
+
+The outbox stores the next retry time, dispatch/processing lease timestamps,
+attempt count, and last failure type. Broker publication failures return the
+job to `queued` with capped exponential backoff. Jobs left in
+`dispatching`, `dispatched`, or `processing` beyond the 10-minute lease are
+eligible for redispatch. Worker completion and embedding persistence share a
+transaction, and a unique dedupe key allows a later content edit to create a
+new job after the previous one is complete.
+
+The Compose stack must run both the Celery worker and Celery Beat services.
+When the embedding provider is not configured, outbox rows remain queued and
+are dispatched after provider configuration becomes available.
 
 ## Row-Level Security (hardening, not yet enabled)
 
