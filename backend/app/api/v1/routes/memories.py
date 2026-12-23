@@ -16,6 +16,7 @@ from app.schemas.memory import (
     MemoryOut,
     MemorySearchRequest,
     MemoryUpdate,
+    MemoryVersionOut,
 )
 from app.services import memory_service
 
@@ -72,6 +73,20 @@ def search_memories(
     if not ids:
         return []
     return [memory_service.get_memory(session, user_id=user.id, memory_id=mid) for mid in ids]
+
+
+@router.get("/{memory_id}/versions", response_model=list[MemoryVersionOut])
+def list_memory_versions(
+    memory_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Inspect source-preserving revisions and conflict-resolution events."""
+    return memory_service.list_memory_versions(
+        session,
+        user_id=user.id,
+        memory_id=memory_id,
+    )
 
 
 @router.get("/{memory_id}", response_model=MemoryOut)
