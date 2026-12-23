@@ -45,6 +45,7 @@ def test_openapi_lists_the_modules():
         "/api/v1/chat",
         "/api/v1/chat/stream",
         "/api/v1/memories",
+        "/api/v1/memories/{memory_id}/versions",
         "/api/v1/memories/{memory_id}/dispute",
         "/api/v1/memories/{memory_id}/resolve-conflict",
         "/api/v1/goals",
