@@ -331,8 +331,6 @@ def save_embedding_if_content_unchanged(
     return True
 
 
-
-
 def list_memories(
     session: Session,
     *,
