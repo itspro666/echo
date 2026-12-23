@@ -170,3 +170,25 @@ def test_embed_memory_rejects_invalid_ids_without_opening_session(monkeypatch):
 
     assert result == {"status": "invalid_request"}
     session_factory.assert_not_called()
+
+
+
+def test_embed_memory_ignores_duplicate_delivery_while_active_worker_holds_lease(monkeypatch):
+    memory_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    job = make_job(memory_id, user_id)
+    job.status = "processing"
+    job.locked_at = datetime.now(UTC)
+    session = MagicMock()
+    embedding = MagicMock(return_value=[0.1, 0.2, 0.3])
+
+    monkeypatch.setattr(tasks, "get_session_factory", lambda: lambda: session)
+    monkeypatch.setattr(tasks, "_get_embedding_job", lambda *_args, **_kwargs: job)
+    monkeypatch.setattr("app.services.chat_service._safe_embedding", embedding)
+
+    result = tasks.embed_memory.run(str(memory_id), str(user_id), str(job.id))
+
+    assert result == {"status": "already_processing"}
+    embedding.assert_not_called()
+    session.commit.assert_not_called()
+    session.close.assert_called_once()
