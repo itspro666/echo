@@ -48,6 +48,7 @@ PostgreSQL database with pgvector, one Redis instance.
 |---|---|---|
 | `api/` | HTTP shape, auth dependency, status codes | business rules |
 | `services/` | orchestration, persistence rules | HTTP concerns |
+| `services/memory_service.py` | owner-scoped memory persistence, version history, and reviewed conflict/supersession operations | HTTP concerns |
 | `services/memory_engine/` | pure scoring, ranking, dedup, classification | database access |
 | `providers/` | vendor SDKs, retries, usage accounting | prompt text |
 | `models/` | schema and constraints | queries |

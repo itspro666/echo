@@ -562,7 +562,7 @@ Distinguish:
 
 Never present an uncertain interpretation as a confirmed fact.
 
-7.3 Memory deduplication
+7.3 Memory deduplication and reviewed conflict resolution
 
 Creation and retrieval must apply the same user-scoped duplicate policy, including
 when an embedding is unavailable.
@@ -584,9 +584,44 @@ when an embedding is unavailable.
    the returned context, but retain the underlying records and their provenance.
 
 Do not automatically merge semantic paraphrases, changed values, temporal
-updates or contradictions. Keep those records independently auditable until a
-reviewed consolidation policy can decide whether to supersede, relate, or flag
-them for user confirmation. Never silently delete conflicting history.
+updates or contradictions. Keep those records independently auditable. Never
+silently delete or overwrite conflicting history.
+
+### User-reviewed conflict workflow
+
+A user may explicitly select two same-type memories belonging to their account
+and flag them as a conflict through
+`POST /api/v1/memories/{memory_id}/dispute`.
+
+- Both records are marked `verification_status="disputed"`; their content,
+  original source IDs and history remain unchanged.
+- A source-bearing `memory_versions` review event is appended to each record,
+  with `related_memory_id` linking the pair.
+- While unresolved, disputed records are excluded from assistant retrieval and
+  automatic duplicate targets, but remain visible for user inspection.
+- A disputed record cannot be individually confirmed or edited through the
+  generic update path. A memory cannot join a second unresolved conflict pair.
+
+The user resolves a linked pair through
+`POST /api/v1/memories/{memory_id}/resolve-conflict`. The memory identified by
+the URL is the record selected to remain current. The supported decisions are:
+
+- `keep_both`: the user confirms both records; both return to active,
+  user-confirmed status.
+- `supersede_related`: the user confirms the URL memory and explicitly
+  supersedes the related record. The related record's state becomes
+  `superseded`, and `superseded_by_memory_id` points to the selected current
+  record.
+
+Both decisions append immutable version events retaining each memory's
+original source message and conversation references. The old content is never
+rewritten. The owner can inspect those events, including source and related
+memory IDs, through
+`GET /api/v1/memories/{memory_id}/versions`.
+
+This is a user-initiated review flow, not an automatic contradiction detector.
+Semantic conflict suggestions and a dedicated frontend review interface remain
+future work; uncertain facts must not be auto-merged.
 
 For example:
 
@@ -595,8 +630,8 @@ Old memory: User lives in Delhi.
 New memory: User moved to Bengaluru.
 
 These are not token-equivalent duplicates. Retain both source-backed facts until
-a reviewed update/supersession operation explicitly establishes the current
-location while preserving the historical record.
+the user explicitly reviews the pair and confirms whether both remain valid or
+the older record should be superseded by the newer one.
 
 7.4 Embedding generation
 

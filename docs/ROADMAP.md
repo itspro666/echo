@@ -7,9 +7,10 @@
 - [x] Chat: conversations, message history, non-streaming and SSE streaming endpoints
 - [x] Memory engine: deterministic eligibility, provider-assisted structured
       extraction with source evidence/provenance, hybrid retrieval, ranking,
-      provenance-safe ordered-token deduplication at creation and retrieval,
-      versioning, soft delete, access logging and durable embedding/extraction
-      outboxes
+      provenance-safe ordered-token deduplication, user-reviewed conflict
+      flagging and keep-both/supersession resolution, source-linked review
+      history, versioning, soft delete, access logging and durable
+      embedding/extraction outboxes
 - [x] Reasoning layer: prompt assembly with memories, goals and history
 - [x] Provider abstraction with an OpenAI implementation, retries, timeouts and
       usage accounting
@@ -20,14 +21,14 @@
 - [x] Celery worker with queues, beat schedule and task tracking
 - [x] Frontend shell: login, chat with streaming, Memory Center, goals, mood,
       graph, settings
-- [x] 32 backend tests, CI for backend and frontend
+- [x] Backend regression tests and CI workflows for backend and frontend
 
 ## What is deliberately not finished
 
 | Gap | Why it is open | What it needs |
 |---|---|---|
 | Extraction precision evaluation | The provider pipeline is implemented, but its precision has not been measured against labelled conversations | Curated labelled conversation set, precision/recall review, and thresholds before broader automatic use |
-| Semantic consolidation, contradiction and supersession handling | Automatic deduplication now suppresses only same-type, exact ordered-token matches and retains source observations; semantic paraphrases, changed facts and contradictions remain distinct | A reviewed merge policy, explicit supersession/conflict states, provenance-preserving history, and confirmation for ambiguous changes |
+| Conflict suggestions and frontend review experience | The backend now supports user-selected conflict pairs, explicit keep-both or supersede decisions, source-preserving version events and supersession links; it deliberately does not infer conflicts | Add Memory Center controls to select and review pairs, show source history, and present explicit resolution confirmation; consider assisted suggestions only after evaluation |
 | Memory timeline view | Data supports it; UI is not built | Frontend work |
 | Tool framework | Specified in section 10, not implemented | Tool registry, schemas, confirmation UI |
 | Billing | Schema exists | A payment provider and webhooks |
@@ -36,10 +37,9 @@
 
 ## Next three things, in order
 
-1. Implement reviewed consolidation and contradiction handling with explicit
-   supersession states and source-preserving history; never silently overwrite
-   or delete conflicting memories.
-2. Measure provider-assisted extraction precision against a labelled set of
+1. Add Memory Center controls for selecting disputed memories, inspecting their
+   source/version history, and explicitly choosing keep-both or supersession.
+2. Add database-backed lifecycle and cross-user integration tests for conflict
+   flagging, pair resolution, supersession links, version history and retrieval.
+3. Measure provider-assisted extraction precision against a labelled set of
    conversations before broadening automatic memory promotion.
-3. Add database-backed lifecycle and cross-user integration tests for create,
-   duplicate observation, update, confirm, archive, delete and retrieval.
