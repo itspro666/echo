@@ -19,6 +19,10 @@ export default function Chat() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A status phrase only: the reply itself is a normal message the user can read
+  // at their own pace, and putting streamed text in a live region would announce
+  // it token by token.
+  const [announcement, setAnnouncement] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const { data: conversations = [] } = useQuery({
@@ -70,6 +74,7 @@ export default function Chat() {
     setInput("");
     setError(null);
     setBusy(true);
+    setAnnouncement("ECHO is responding.");
     setBubbles((current) => [
       ...current,
       { id: `local-${Date.now()}`, role: "user", content: text },
@@ -92,10 +97,12 @@ export default function Chat() {
       setBubbles((current) =>
         current.map((bubble) => (bubble.streaming ? { ...bubble, streaming: false } : bubble)),
       );
+      setAnnouncement("Response ready.");
       await queryClient.invalidateQueries({ queryKey: ["conversations"] });
     } catch (err) {
       setError((err as Error).message);
       setBubbles((current) => current.filter((bubble) => !bubble.streaming));
+      setAnnouncement("ECHO could not respond. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -152,6 +159,10 @@ export default function Chat() {
             </div>
           ))}
           <div ref={endRef} />
+        </div>
+
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {announcement}
         </div>
 
         {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
