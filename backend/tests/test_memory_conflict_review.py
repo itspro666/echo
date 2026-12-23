@@ -475,3 +475,28 @@ def test_list_memory_versions_checks_owner_and_orders_history(monkeypatch):
     assert "memories.user_id" in sql
     assert "memory_versions.memory_id" in sql
     assert "ORDER BY memory_versions.version" in sql
+
+
+def test_disputed_memories_are_not_creation_duplicate_candidates():
+    user_id = uuid.uuid4()
+    session = session_for()
+    memory_service.find_duplicate(
+        session,
+        user_id=user_id,
+        content="I live in Bengaluru",
+        memory_type="personal_fact",
+    )
+
+    sql = str(session.scalars.call_args.args[0].compile())
+    assert "memories.verification_status != :verification_status_1" in sql
+    assert "memories.superseded_by_memory_id IS NULL" in sql
+
+
+def test_memory_version_schema_exposes_conflict_and_source_references():
+    from app.schemas.memory import MemoryVersionOut
+
+    fields = MemoryVersionOut.model_fields
+    assert "source_message_id" in fields
+    assert "source_conversation_id" in fields
+    assert "related_memory_id" in fields
+    assert "change_reason" in fields
