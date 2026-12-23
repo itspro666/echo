@@ -104,6 +104,7 @@ Initial status: all six goals are open. Update this section only after completin
 
 - [x] Require owner-scoped memory embedding jobs and reject mismatched owners — [PR #4](https://github.com/itspro666/echo/pull/4), merged as `c67816262d32eaf9b1f3a0bf255bf148d761cd5c`.
 - [x] Queue embeddings on memory creation/content edits, invalidate stale vectors, and discard stale worker results — [PR #6](https://github.com/itspro666/echo/pull/6), merged as `730f246769382fd4ad0b80873b112c5397f4947c`.
+- [x] Persist embedding jobs transactionally and recover broker/worker failures through a durable outbox, dispatcher leases, and retry backoff — [PR #8](https://github.com/itspro666/echo/pull/8), merged as `d89ad728f40827f09cd86ec278347384372f5c45`.
 
 - [ ] Goal 1 — Persistent, trustworthy long-term memory
 - [ ] Goal 2 — Accurate hybrid semantic memory search
