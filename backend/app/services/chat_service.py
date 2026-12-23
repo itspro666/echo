@@ -181,7 +181,6 @@ def complete_turn(
     signals = classify(user_row.content)
     if signals.worth_remembering:
         try:
-            embedding = _safe_embedding(user_row.content)
             create_memory(
                 session,
                 user_id=user_id,
@@ -189,7 +188,6 @@ def complete_turn(
                 memory_type=signals.memory_type,
                 importance=signals.importance,
                 confidence=signals.confidence,
-                embedding=embedding,
                 source_message_id=user_row.id,
                 source_conversation_id=conversation.id,
             )
