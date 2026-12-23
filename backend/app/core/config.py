@@ -50,7 +50,6 @@ class Settings(BaseSettings):
     memory_retrieval_limit: int = 5
     memory_min_confidence: float = 0.35
     memory_min_importance: float = 0.25
-    memory_dedup_threshold: float = 0.92
     memory_retention_days: int = 730
 
     @field_validator("secret_key")
