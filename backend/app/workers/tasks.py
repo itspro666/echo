@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 from sqlalchemy import and_, or_, select
 
@@ -44,7 +44,7 @@ def _get_embedding_job(session, *, job_id: uuid.UUID, user_id: uuid.UUID):
 
 
 def _complete_embedding_job(job, *, now: datetime | None = None) -> None:
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     job.status = "completed"
     job.finished_at = now
     job.locked_at = None
@@ -61,7 +61,7 @@ def _reschedule_embedding_job(
     now: datetime | None = None,
 ) -> None:
     """Return an outbox job to the durable pending queue."""
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     job.status = "queued"
     job.available_at = now + (delay or _embedding_retry_delay(job.attempts))
     job.locked_at = None
@@ -104,7 +104,7 @@ def dispatch_memory_embedding_outbox(batch_size: int = 50) -> dict:
     if settings.ai_provider.lower() != "openai" or not settings.openai_api_key:
         return {"status": "waiting_for_provider", "claimed": 0, "published": 0}
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     lease_expired = now - EMBEDDING_JOB_LEASE
     queued_and_ready = and_(
         BackgroundJob.status == "queued",
@@ -206,7 +206,7 @@ def dispatch_memory_embedding_outbox(batch_size: int = 50) -> dict:
             job = _get_embedding_job(update_session, job_id=job_id, user_id=user_id)
             if job is not None and job.status == "dispatching":
                 job.status = "dispatched"
-                job.dispatched_at = datetime.now(timezone.utc)
+                job.dispatched_at = datetime.now(UTC)
                 job.locked_at = None
                 job.last_error = None
             update_session.commit()
@@ -251,7 +251,7 @@ def embed_memory(memory_id: str, user_id: str, job_id: str) -> dict:
         ):
             job.status = "failed"
             job.last_error = "embedding_task_payload_mismatch"
-            job.finished_at = datetime.now(timezone.utc)
+            job.finished_at = datetime.now(UTC)
             job.locked_at = None
             job.dispatched_at = None
             job.dedupe_key = None
@@ -261,7 +261,7 @@ def embed_memory(memory_id: str, user_id: str, job_id: str) -> dict:
             return {"status": "already_completed"}
 
         job.status = "processing"
-        job.locked_at = datetime.now(timezone.utc)
+        job.locked_at = datetime.now(UTC)
         job.dispatched_at = None
         session.commit()
 
@@ -383,7 +383,7 @@ def consolidate_memories() -> dict:
 
     session = get_session_factory()()
     try:
-        cutoff = datetime.now(timezone.utc).timestamp() - settings.memory_retention_days * 86400
+        cutoff = datetime.now(UTC).timestamp() - settings.memory_retention_days * 86400
         archived = 0
         for memory in session.scalars(
             select(Memory).where(Memory.state == "active", Memory.expires_at.is_not(None))
@@ -425,7 +425,7 @@ def build_user_export(self, request_id: str) -> dict:
         request.status = "processing"
         session.commit()
         request.status = "ready"
-        request.completed_at = datetime.now(timezone.utc)
+        request.completed_at = datetime.now(UTC)
         session.commit()
         return {"status": "ready", "request_id": request_id}
     finally:
