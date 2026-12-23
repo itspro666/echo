@@ -87,12 +87,9 @@ The memory-engine tests cover scoring, pure ranking, dedup helper behavior, and 
 
 ## Recommended implementation order
 
-1. Fix worker ownership context and add a regression test. Keep all memory reads user-scoped.
-2. Invalidate/rebuild embeddings after content changes, with retryable task state.
-3. Add lifecycle and cross-user integration tests around create, update, confirm, archive, and delete.
-4. Make creation-time and retrieval-time deduplication consistent without erasing conflicts.
-5. Replace the extraction placeholder with the provider-assisted structured extraction pipeline, retaining the deterministic eligibility gate.
-6. Implement reviewed consolidation and contradiction handling after provenance/version semantics are tested.
+1. Implement reviewed consolidation and contradiction handling with explicit supersession states, source-preserving history, and confirmation for ambiguous updates. Never silently overwrite or delete conflicting memories.
+2. Measure provider-assisted extraction precision and recall against a labelled conversation set before broadening automatic promotion.
+3. Add database-backed lifecycle and cross-user integration tests for create, duplicate observation, update, confirm, archive, delete, and retrieval.
 
 ## Verification performed
 
