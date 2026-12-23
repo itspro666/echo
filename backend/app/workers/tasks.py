@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
+from app.core.errors import NotFoundError
 from app.core.logging import get_logger
 from app.db.session import get_session_factory
 from app.services.auth_service import purge_expired_tokens
@@ -14,23 +15,44 @@ logger = get_logger(__name__)
 
 
 @celery.task(bind=True, max_retries=3, default_retry_delay=30)
-def embed_memory(self, memory_id: str) -> dict:
-    """Generate and store an embedding for one memory."""
-    from app.services.memory_service import get_memory
+def embed_memory(self, memory_id: str, user_id: str) -> dict:
+    """Generate and store an embedding for a memory owned by the supplied user.
+
+    The owner is part of the task payload so the worker never performs an
+    unscoped memory lookup. A missing or mismatched owner is a permanent
+    not-found result, not a transient failure worth retrying.
+    """
+    try:
+        parsed_memory_id = uuid.UUID(memory_id)
+        parsed_user_id = uuid.UUID(user_id)
+    except (AttributeError, TypeError, ValueError):
+        return {"status": "invalid_request"}
+
     from app.services.chat_service import _safe_embedding
+    from app.services.memory_service import get_memory
 
     session = get_session_factory()()
     try:
-        memory = get_memory(session, user_id=None, memory_id=uuid.UUID(memory_id))
+        try:
+            memory = get_memory(
+                session,
+                user_id=parsed_user_id,
+                memory_id=parsed_memory_id,
+            )
+        except NotFoundError:
+            # Do not reveal whether the ID exists for another user.
+            return {"status": "not_found"}
+
         vector = _safe_embedding(memory.content)
         if vector is None:
             return {"status": "skipped", "reason": "no embedding provider configured"}
+
         memory.embedding = vector
         session.commit()
-        return {"status": "embedded", "memory_id": memory_id}
-    except Exception as exc:  # noqa: BLE001 - retried by Celery
+        return {"status": "embedded", "memory_id": str(parsed_memory_id)}
+    except Exception as exc:  # noqa: BLE001 - transient errors are retried by Celery
         session.rollback()
-        logger.warning("embedding failed for %s", memory_id)
+        logger.warning("embedding failed for memory %s", parsed_memory_id)
         raise self.retry(exc=exc) from exc
     finally:
         session.close()
@@ -40,9 +62,9 @@ def embed_memory(self, memory_id: str) -> dict:
 def extract_memories(self, conversation_id: str, message_id: str) -> dict:
     """Placeholder for the provider-driven extraction pass.
 
-    The local classifier already decides *whether* something is memorable; this
+    The local classifier already decides whether something is memorable; this
     task exists for the model-assisted pass that rewrites it as a crisp memory.
-    It reports `awaiting_provider` until an API key is configured.
+    It reports awaiting_provider until an API key is configured.
     """
     from app.core.config import settings
 
