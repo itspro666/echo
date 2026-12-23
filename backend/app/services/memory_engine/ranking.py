@@ -9,6 +9,66 @@ from app.services.memory_engine.scoring import retrieval_score
 
 
 _TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
+_STOP_WORDS = {
+    "a",
+    "am",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "been",
+    "being",
+    "but",
+    "by",
+    "for",
+    "from",
+    "had",
+    "has",
+    "have",
+    "he",
+    "her",
+    "here",
+    "him",
+    "his",
+    "i",
+    "if",
+    "in",
+    "into",
+    "is",
+    "it",
+    "its",
+    "me",
+    "my",
+    "of",
+    "on",
+    "or",
+    "our",
+    "she",
+    "so",
+    "that",
+    "the",
+    "their",
+    "them",
+    "there",
+    "they",
+    "this",
+    "to",
+    "us",
+    "was",
+    "we",
+    "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "who",
+    "will",
+    "with",
+    "you",
+    "your",
+}
 _NEGATION_PATTERN = re.compile(
     r"\b(?:not|never|no|cannot|can't|cant|don't|dont|doesn't|doesnt|"
     r"isn't|isnt|won't|wont|without|neither|nor)\b"
@@ -103,7 +163,7 @@ def _tokens(content: str) -> set[str]:
     return {
         token
         for token in _TOKEN_PATTERN.findall(normalized)
-        if len(token) > 2
+        if token not in _STOP_WORDS
     }
 
 
