@@ -131,3 +131,25 @@ def test_embedding_retry_delay_is_exponential_and_capped():
     assert tasks._embedding_retry_delay(1) == timedelta(seconds=30)
     assert tasks._embedding_retry_delay(2) == timedelta(seconds=60)
     assert tasks._embedding_retry_delay(20) == timedelta(hours=1)
+
+
+
+def test_reschedule_persists_retry_window_and_preserves_dedupe_key():
+    job = make_job()
+    job.status = "processing"
+    job.attempts = 3
+    now = datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+
+    tasks._reschedule_embedding_job(
+        job,
+        reason="embedding_failed:ProviderError",
+        now=now,
+    )
+
+    assert job.status == "queued"
+    assert job.available_at == now + timedelta(seconds=120)
+    assert job.locked_at is None
+    assert job.dispatched_at is None
+    assert job.finished_at is None
+    assert job.dedupe_key.startswith("memory_embedding:")
+    assert job.last_error == "embedding_failed:ProviderError"
