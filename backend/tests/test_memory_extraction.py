@@ -126,7 +126,6 @@ def test_structured_extraction_calls_provider_with_schema_and_validates_result()
     assert provider.schema["properties"]["memories"]["maxItems"] == 5
 
 
-
 def test_openai_structured_request_includes_the_supplied_schema(monkeypatch):
     captured = {}
 
