@@ -1,7 +1,7 @@
 """Durable embedding worker ownership, retry, and stale-result tests."""
 
 import uuid
-from datetime import datetime, timedelta, UTC
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
