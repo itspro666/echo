@@ -762,7 +762,7 @@ def extract_memories(
 
 @celery.task
 def consolidate_memories() -> dict:
-    """Archive memories past the retention window and merge duplicates."""
+    """Archive expired memories; conflict resolution is explicitly user-reviewed."""
     from sqlalchemy import select
 
     from app.core.config import settings
