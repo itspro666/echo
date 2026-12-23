@@ -101,8 +101,9 @@ alembic revision --autogenerate -m "..." # create
 alembic downgrade -1                     # step back
 ```
 
-`0001_initial_schema.py` creates the initial model metadata, plus the extension
-creation, the HNSW index and the full-text indexes. `0002_durable_embedding_outbox.py`
-adds durable outbox metadata to databases that already applied the original
-initial schema; it is safe when the clean initial migration already created
-those fields from current model metadata.
+`0001_initial_schema.py` creates the complete pre-deployment schema directly
+from the ORM metadata, including the durable embedding outbox fields and
+indexes, plus the pgvector/pg_trgm extensions and memory search indexes. Because
+ECHO has no existing database or user data to preserve, keep the initial
+migration aligned with the final first-deployment model rather than carrying
+compatibility migrations for an undeployed schema.
