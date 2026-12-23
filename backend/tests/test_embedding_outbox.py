@@ -1,7 +1,7 @@
 """Dispatcher behavior for the durable memory-embedding outbox."""
 
 import uuid
-from datetime import datetime, timedelta, UTC
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
