@@ -1,11 +1,15 @@
 """Structured extraction validation and prompt-safety tests."""
 
 import asyncio
+import sys
+from types import SimpleNamespace
 
 import pytest
 
 from app.core.errors import ProviderError
+from app.providers.openai_provider import OpenAIProvider
 from app.services.memory_engine.extraction import (
+    EXTRACTION_SCHEMA,
     MAX_AI_CONFIDENCE,
     build_extraction_messages,
     extract_structured_memories,
@@ -120,3 +124,42 @@ def test_structured_extraction_calls_provider_with_schema_and_validates_result()
     assert provider.messages[0].role == "system"
     assert provider.messages[1].role == "user"
     assert provider.schema["properties"]["memories"]["maxItems"] == 5
+
+
+
+def test_openai_structured_request_includes_the_supplied_schema(monkeypatch):
+    captured = {}
+
+    class FakeCompletions:
+        async def create(self, **kwargs):
+            captured.update(kwargs)
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(content='{"memories": []}')
+                    )
+                ]
+            )
+
+    class FakeAsyncOpenAI:
+        def __init__(self, **_kwargs):
+            self.chat = SimpleNamespace(completions=FakeCompletions())
+
+    monkeypatch.setitem(
+        sys.modules,
+        "openai",
+        SimpleNamespace(AsyncOpenAI=FakeAsyncOpenAI),
+    )
+    provider = OpenAIProvider(api_key="test-key", model="test-model")
+
+    result = asyncio.run(
+        provider.generate_structured_output(
+            build_extraction_messages("I prefer practical Java examples."),
+            EXTRACTION_SCHEMA,
+        )
+    )
+
+    assert result == {"memories": []}
+    assert captured["response_format"] == {"type": "json_object"}
+    assert "Return JSON that conforms to this schema exactly" in captured["messages"][0]["content"]
+    assert '"memory_type"' in captured["messages"][0]["content"]
