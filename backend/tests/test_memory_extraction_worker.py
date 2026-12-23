@@ -44,7 +44,7 @@ def extracted_memory():
 
 def install_worker_mocks(monkeypatch, *, job, message, prefs=None, candidates=None):
     session = MagicMock()
-    session.scalar.side_effect = [message, prefs]
+    session.scalar.side_effect = [message, prefs, message, prefs]
     session.scalars.return_value.all.return_value = []
     provider = SimpleNamespace(name="fake-provider")
     create_memory = MagicMock()
@@ -216,3 +216,83 @@ def test_extraction_worker_rejects_invalid_identifiers_before_database_access(mo
 
     assert result == {"status": "invalid_request"}
     factory.assert_not_called()
+
+
+def test_extraction_worker_requeues_if_source_message_changes_during_provider_call(monkeypatch):
+    conversation_id = uuid.uuid4()
+    message_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    job = make_extraction_job(conversation_id, message_id, user_id)
+    original = "I prefer practical Java examples."
+    message_before = SimpleNamespace(content=original)
+    message_after = SimpleNamespace(content="I now prefer concise Python examples.")
+    session = MagicMock()
+    session.scalar.side_effect = [message_before, None, message_after]
+    create_memory = MagicMock()
+    provider = SimpleNamespace(name="fake-provider")
+
+    monkeypatch.setattr(tasks, "get_session_factory", lambda: lambda: session)
+    monkeypatch.setattr(tasks, "_get_memory_extraction_job", MagicMock(side_effect=[job, job]))
+    monkeypatch.setattr("app.providers.registry.get_ai_provider", lambda: provider)
+
+    async def fake_extract(_provider, _source):
+        return [extracted_memory()]
+
+    monkeypatch.setattr(
+        "app.services.memory_engine.extraction.extract_structured_memories",
+        fake_extract,
+    )
+    monkeypatch.setattr("app.services.memory_service.create_memory", create_memory)
+
+    result = tasks.extract_memories.run(
+        str(conversation_id),
+        str(message_id),
+        str(user_id),
+        str(job.id),
+    )
+
+    assert result == {"status": "retry_scheduled"}
+    assert job.status == "queued"
+    assert job.last_error == "source_message_changed_during_extraction"
+    assert create_memory.call_count == 0
+    session.commit.assert_called()
+    session.close.assert_called_once()
+
+
+def test_extraction_worker_rechecks_memory_setting_after_provider_returns(monkeypatch):
+    conversation_id = uuid.uuid4()
+    message_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    job = make_extraction_job(conversation_id, message_id, user_id)
+    message = SimpleNamespace(content="I prefer practical Java examples.")
+    disabled_prefs = SimpleNamespace(memory_enabled=False)
+    session = MagicMock()
+    session.scalar.side_effect = [message, None, message, disabled_prefs]
+    create_memory = MagicMock()
+    provider = SimpleNamespace(name="fake-provider")
+
+    monkeypatch.setattr(tasks, "get_session_factory", lambda: lambda: session)
+    monkeypatch.setattr(tasks, "_get_memory_extraction_job", MagicMock(side_effect=[job, job]))
+    monkeypatch.setattr("app.providers.registry.get_ai_provider", lambda: provider)
+
+    async def fake_extract(_provider, _source):
+        return [extracted_memory()]
+
+    monkeypatch.setattr(
+        "app.services.memory_engine.extraction.extract_structured_memories",
+        fake_extract,
+    )
+    monkeypatch.setattr("app.services.memory_service.create_memory", create_memory)
+
+    result = tasks.extract_memories.run(
+        str(conversation_id),
+        str(message_id),
+        str(user_id),
+        str(job.id),
+    )
+
+    assert result == {"status": "memory_disabled"}
+    assert job.status == "completed"
+    create_memory.assert_not_called()
+    session.commit.assert_called()
+    session.close.assert_called_once()
