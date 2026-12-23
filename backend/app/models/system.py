@@ -76,6 +76,8 @@ class ApiUsage(Base, UUIDPrimaryKeyMixin):
 
 
 class BackgroundJob(Base, UUIDPrimaryKeyMixin):
+    """Durable database-backed outbox record for asynchronous work."""
+
     __tablename__ = "background_jobs"
 
     user_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -86,8 +88,17 @@ class BackgroundJob(Base, UUIDPrimaryKeyMixin):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     payload: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    dedupe_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_background_jobs_dispatch", "job_type", "status", "available_at"),
+        Index("uq_background_jobs_dedupe_key", "dedupe_key", unique=True),
+    )
 
 
 class Notification(Base, UUIDPrimaryKeyMixin):
