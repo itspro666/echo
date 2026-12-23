@@ -162,3 +162,11 @@ def test_openai_structured_request_includes_the_supplied_schema(monkeypatch):
     assert captured["response_format"] == {"type": "json_object"}
     assert "Return JSON that conforms to this schema exactly" in captured["messages"][0]["content"]
     assert '"memory_type"' in captured["messages"][0]["content"]
+
+
+def test_provider_extraction_requires_exact_case_sensitive_source_evidence():
+    with pytest.raises(ProviderError, match="outside the source message"):
+        validate_extraction_result(
+            {"memories": [extraction_record(evidence="i prefer learning with practical Java examples")]},
+            source_message="I prefer learning with practical Java examples.",
+        )
