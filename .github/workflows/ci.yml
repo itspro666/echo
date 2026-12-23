@@ -25,6 +25,9 @@ jobs:
       ECHO_DATABASE_URL: postgresql+psycopg://echo:echo@localhost:5432/echo
       ECHO_SECRET_KEY: test-secret-key-not-for-production
       ECHO_ENV: test
+      # The database-backed integration tests skip when no database is reachable.
+      # In CI that must be a failure, not a silent skip.
+      ECHO_TEST_REQUIRE_DATABASE: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
