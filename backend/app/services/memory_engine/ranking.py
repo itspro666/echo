@@ -37,6 +37,7 @@ def rank_memories(
         candidate
         for candidate in candidates
         if candidate.state == "active"
+        and candidate.verification_status != "disputed"
         and candidate.confidence >= min_confidence
         and candidate.importance >= min_importance
     ]
