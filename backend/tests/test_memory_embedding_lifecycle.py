@@ -22,6 +22,7 @@ class RecordingSession:
         self.added.append(row)
 
     def flush(self):
+        self.events.append("flush")
         for row in self.added:
             if isinstance(row, Memory) and row.id is None:
                 row.id = uuid.uuid4()
@@ -74,7 +75,7 @@ def test_create_memory_records_outbox_job_in_same_transaction(monkeypatch):
 
     assert memory.embedding is None
     assert len([row for row in session.added if isinstance(row, MemoryVersion)]) == 1
-    assert session.events == ["outbox_insert", "commit"]
+    assert session.events == ["flush", "outbox_insert", "commit"]
     assert queue_events == [(memory.id, memory.user_id)]
 
 
@@ -111,7 +112,7 @@ def test_content_edit_invalidates_vector_and_records_outbox_atomically(monkeypat
     version_rows = [row for row in session.added if isinstance(row, MemoryVersion)]
     assert len(version_rows) == 1
     assert version_rows[0].content == updated.content
-    assert session.events == ["outbox_insert", "commit"]
+    assert session.events == ["flush", "outbox_insert", "commit"]
     assert queue_events == [(memory.id, memory.user_id)]
 
 
@@ -244,3 +245,13 @@ def test_safe_embedding_uses_a_fresh_event_loop(monkeypatch):
 
     assert result == [0.1, 0.2, 0.3]
     provider.generate_embedding.assert_awaited_once_with("memory text")
+
+
+
+def test_inactive_memories_do_not_create_embedding_jobs(monkeypatch):
+    session = MagicMock()
+    memory = make_memory(embedding=None, state="archived")
+    monkeypatch.setattr(memory_service.settings, "ai_provider", "openai")
+
+    assert memory_service._record_memory_embedding_job(session, memory) is False
+    session.execute.assert_not_called()
