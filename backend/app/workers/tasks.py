@@ -29,7 +29,7 @@ def embed_memory(self, memory_id: str, user_id: str) -> dict:
         return {"status": "invalid_request"}
 
     from app.services.chat_service import _safe_embedding
-    from app.services.memory_service import get_memory
+    from app.services.memory_service import get_memory, save_embedding_if_content_unchanged
 
     session = get_session_factory()()
     try:
@@ -43,11 +43,29 @@ def embed_memory(self, memory_id: str, user_id: str) -> dict:
             # Do not reveal whether the ID exists for another user.
             return {"status": "not_found"}
 
-        vector = _safe_embedding(memory.content)
+        source_content = memory.content
+        # Release the read transaction while the external embedding request runs.
+        session.commit()
+
+        vector = _safe_embedding(source_content)
         if vector is None:
             return {"status": "skipped", "reason": "no embedding provider configured"}
 
-        memory.embedding = vector
+        try:
+            saved = save_embedding_if_content_unchanged(
+                session,
+                user_id=parsed_user_id,
+                memory_id=parsed_memory_id,
+                source_content=source_content,
+                embedding=vector,
+            )
+        except NotFoundError:
+            return {"status": "not_found"}
+
+        if not saved:
+            session.rollback()
+            return {"status": "stale"}
+
         session.commit()
         return {"status": "embedded", "memory_id": str(parsed_memory_id)}
     except Exception as exc:  # noqa: BLE001 - transient errors are retried by Celery
