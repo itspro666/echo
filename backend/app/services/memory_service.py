@@ -479,19 +479,19 @@ def _append_memory_review_event(
 ) -> None:
     """Append an immutable review event without changing source content."""
     next_version = 1 + max((version.version for version in memory.versions), default=0)
-    session.add(
-        MemoryVersion(
-            memory_id=memory.id,
-            version=next_version,
-            content=memory.content,
-            change_reason=reason,
-            changed_by="user",
-            source_message_id=memory.source_message_id,
-            source_conversation_id=memory.source_conversation_id,
-            related_memory_id=related_memory_id,
-            created_at=datetime.now(UTC),
-        )
+    version = MemoryVersion(
+        memory_id=memory.id,
+        version=next_version,
+        content=memory.content,
+        change_reason=reason,
+        changed_by="user",
+        source_message_id=memory.source_message_id,
+        source_conversation_id=memory.source_conversation_id,
+        related_memory_id=related_memory_id,
+        created_at=datetime.now(UTC),
     )
+    memory.versions.append(version)
+    session.add(version)
 
 
 def _has_conflict_link(memory: Memory, related_memory_id: uuid.UUID) -> bool:
