@@ -1,7 +1,7 @@
 """Memory creation, editing, and durable embedding-outbox tests."""
 
 import uuid
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
