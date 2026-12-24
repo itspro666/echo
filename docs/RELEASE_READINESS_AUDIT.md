@@ -237,7 +237,14 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 - **Tests needed**: purge removes the user's rows after the grace period and
   leaves other users untouched.
 
-### D3 — Production hardening is not enforced (Medium)
+### D3 — Production hardening is not enforced (Medium) — **FIXED in PR #63**
+
+> **Status: closed.** `905c014f57fa8f672dea654520413339a6248f59`: `debug` defaults to
+> false and is refused when `env=production`, `ECHO_ENV` is normalised and
+> validated, and `/docs`, `/redoc`, `/openapi.json` return 404 in production while
+> development and test keep them. 19 tests make real HTTP requests;
+> mutation-checked. No production-like deployment was run (D8). The original
+> finding is kept below for the record.
 
 - **Component**: `backend/app/main.py:32-33`, `backend/app/core/config.py:25`.
 - **Reproduction**: `docs_url`, `redoc_url` and `openapi_url` are set
@@ -299,7 +306,7 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 
 1. ~~**D2** — account deletion does not purge~~ — fixed in PR #61.
 2. **D1** — export request accepted and never completed (false success).
-3. **D3** — production hardening not enforced.
+3. ~~**D3** — production hardening not enforced~~ — fixed in PR #63.
 4. **D4** — audit trail missing for deletions and exports.
 5. **D7** — three resources with no verification of ownership.
 6. **D8** — no evidence that workers process a job in a real deployment.
