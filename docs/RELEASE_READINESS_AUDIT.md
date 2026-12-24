@@ -168,7 +168,7 @@ Not verified:
   documents most settings.
 - **NOT VERIFIED**: docker is unavailable here, so nothing was started, no
   health check was called, and no backup/restore was demonstrated.
-- D5: `.env.example` omits `ECHO_API_PREFIX` and `ECHO_DB_ECHO`.
+- D5: `.env.example` omitted `ECHO_API_PREFIX` and `ECHO_DB_ECHO` — fixed in PR #75.
 - D3: `/docs`, `/redoc` and `/openapi.json` are served unconditionally and
   `debug` defaults to `True` without a production guard.
 
@@ -284,7 +284,13 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
   export requests.
 - **Tests needed**: one per action, asserting the row and its user scope.
 
-### D5 — `.env.example` is incomplete (Low)
+### D5 — `.env.example` is incomplete (Low) — **FIXED in PR #75**
+
+> **Status: closed.** `88fd2d301bebc4caf28b8ceb863cfed695806e4d`: `.env.example`
+> lists `ECHO_API_PREFIX`, `ECHO_DB_ECHO`, `ECHO_EXPORT_STORAGE_DIR` and
+> `ECHO_EXPORT_EXPIRY_DAYS` with their real defaults, and
+> `backend/tests/test_env_example.py` fails if a setting is added without an
+> entry. The original finding is kept below.
 
 - **Component**: `.env.example`.
 - **Expected**: every setting a deployment must know about is listed.
