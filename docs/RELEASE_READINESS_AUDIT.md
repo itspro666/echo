@@ -58,7 +58,7 @@ Infrastructure: `.github/workflows`, `docker-compose.yml`, both Dockerfiles,
 
 | Area | Status | Evidence |
 |---|---|---|
-| Authentication and session | PARTIAL | routes and service exist; login blocks `deleted_at` and non-`active` accounts (`auth_service.py:80-84`, `deps.py:37-39`); **no API test file covers register/login/refresh/logout** |
+| Authentication and session | VERIFIED COMPLETE | 13 API tests through the real bearer-token dependency (PR #77): register, login, `/auth/me`, refresh rotation, logout, fingerprints, pending-deletion refusal, isolation |
 | Conversations and chat (non-stream) | PARTIAL | 4 provider-path tests with a fake provider; no real-provider run |
 | Chat streaming | PARTIAL | 4 tests for the error path (PR #58); 7 frontend tests for announcements; no real-provider stream |
 | Memory lifecycle (create, edit, versions, conflict, supersession, soft delete, deleted visibility) | VERIFIED COMPLETE | 100+ database-backed tests, including cross-user isolation |
@@ -68,12 +68,12 @@ Infrastructure: `.github/workflows`, `docker-compose.yml`, both Dockerfiles,
 | Mood journal | VERIFIED COMPLETE | 14 database-backed tests; no update or delete route exists |
 | Knowledge graph (read API) | VERIFIED COMPLETE (read) | 14 database-backed tests, including endpoint ownership; nothing in the app writes graph rows yet |
 | Settings, export, account deletion | VERIFIED COMPLETE | D1 closed by PR #71, D2 by PR #61, D4 by PR #65 |
-| Background workers | PARTIAL | 12 tests cover outbox dispatch, embedding and extraction with fakes; no worker process was run |
+| Background workers | PARTIAL | worker, Beat, Redis and PostgreSQL run for real and the export, expiry, purge and lease-recovery workflows completed (PR #73); embedding and extraction still need a provider key |
 | Database and migrations | VERIFIED COMPLETE (CI) | the suite now builds its schema with `alembic upgrade head` on a throwaway database; 12 migration tests; local apply still blocked by the missing `pg_trgm` in the sandbox build |
-| Tenant isolation | PARTIAL | 10 cross-user tests, all for memories; nothing for conversations, goals, mood, graph, exports |
+| Tenant isolation | VERIFIED COMPLETE | cross-user tests now cover memories (10), goals (PR #69), mood (PR #69), the graph and its edges (PR #69), exports (PR #71) and authentication (PR #77) |
 | Frontend | PARTIAL | 121 tests over 9 files (Chat, MemoryCenter, MemoryTimeline, ConflictReviewCard, Goals, api client); Login, Mood, Graph, Settings have none |
 | CI and gates | VERIFIED COMPLETE | both jobs green on `main`; backend `install → lint → typecheck → migrate → test`, frontend `install → lint → typecheck → test → build` |
-| Deployment and operations | NOT VERIFIED | docker and Redis unavailable here |
+| Deployment and operations | PARTIAL | run natively — PostgreSQL, Redis, worker, Beat, uvicorn in production mode (PR #73); Compose itself never started because Docker is unavailable here |
 
 ## 8. Core user journey results
 
