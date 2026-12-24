@@ -15,39 +15,97 @@ os.environ.setdefault("ECHO_OPENAI_API_KEY", "")
 # --------------------------------------------------------------------------- #
 # Database-backed integration tests
 #
-# These run against a real PostgreSQL with pgvector, because the behaviour they
-# cover (row locks, JSONB, vector distance, FK cascades, cross-user isolation)
-# only exists in the database. Without a reachable database they are skipped, so
-# a laptop without Postgres still gets a green unit suite; CI sets
-# ECHO_TEST_REQUIRE_DATABASE=1 so a missing database fails loudly instead of
-# quietly turning the suite into a no-op.
+# The schema under test is built by `alembic upgrade head`, never by
+# `Base.metadata.create_all`: a suite that creates its own tables from the models
+# cannot notice that the migration chain is broken or that a revision was
+# forgotten, because it never runs it.
+#
+# Each run uses its own database, named after the configured one with a `_test`
+# suffix, so a developer's working database is never migrated or dropped. The
+# database is created, migrated, used and dropped by this fixture.
+#
+# Migrations need the `vector` and `pg_trgm` extensions. Without them they fail,
+# and these tests are skipped — unless CI sets ECHO_TEST_REQUIRE_DATABASE=1, where
+# a missing extension must be a failure rather than a silent no-op.
 # --------------------------------------------------------------------------- #
+
+import subprocess  # noqa: E402 - deliberately after the environment is set
 
 import pytest  # noqa: E402 - deliberately after the environment is set
 from sqlalchemy import create_engine, text  # noqa: E402
+from sqlalchemy.engine import make_url  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+REQUIRED_EXTENSIONS = ("vector", "pg_trgm")
+
+
+def _require_database() -> bool:
+    return os.environ.get("ECHO_TEST_REQUIRE_DATABASE") == "1"
+
+
+def _test_database_url(base_url: str) -> str:
+    """The configured database's name plus `_test`, on the same server."""
+    url = make_url(base_url)
+    if not url.database:
+        raise RuntimeError("ECHO_DATABASE_URL must name a database")
+    return url.set(database=f"{url.database}_test").render_as_string(hide_password=False)
+
+
+def _unavailable(reason: str) -> None:
+    """Fail in CI, skip on a laptop — the same rule the suite always had."""
+    if _require_database():
+        pytest.fail(reason)
+    pytest.skip(reason)
 
 
 @pytest.fixture(scope="session")
 def database_engine():
+    """A throwaway database built by the Alembic chain, dropped afterwards."""
     from app.core.config import settings
 
     try:
-        engine = create_engine(settings.database_url, pool_pre_ping=True, future=True)
-        with engine.connect() as connection:
-            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-            connection.commit()
-    except Exception as exc:  # noqa: BLE001 - any connection failure means "no database"
-        if os.environ.get("ECHO_TEST_REQUIRE_DATABASE") == "1":
-            pytest.fail(f"integration database is required but unavailable: {exc}")
-        pytest.skip(f"no PostgreSQL available for integration tests: {exc}")
+        url = _test_database_url(settings.database_url)
+        name = make_url(url).database
+        admin = create_engine(settings.database_url, isolation_level="AUTOCOMMIT", future=True)
+        with admin.connect() as connection:
+            connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+            connection.execute(text(f'CREATE DATABASE "{name}"'))
+        admin.dispose()
+    except Exception as exc:  # noqa: BLE001 - any failure here means "no test database"
+        _unavailable(f"no PostgreSQL test database available: {type(exc).__name__}")
+        return
 
-    import app.models  # noqa: F401 - registers every table on the metadata
-    from app.db.base import Base
+    migration = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=BACKEND_DIR,
+        env={**os.environ, "ECHO_DATABASE_URL": url},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if migration.returncode != 0:
+        missing = [name for name in REQUIRED_EXTENSIONS if name in migration.stderr]
+        detail = (
+            f"missing PostgreSQL extension(s): {', '.join(missing)}"
+            if missing
+            else "alembic upgrade head failed"
+        )
+        _unavailable(
+            f"{detail} — the test schema is built by the migrations, so these tests "
+            f"cannot run here (CI uses pgvector/pgvector:pg16)"
+        )
+        return
 
-    Base.metadata.create_all(engine)
+    engine = create_engine(url, pool_pre_ping=True, future=True)
     yield engine
     engine.dispose()
+    admin = create_engine(settings.database_url, isolation_level="AUTOCOMMIT", future=True)
+    try:
+        with admin.connect() as connection:
+            connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+    finally:
+        admin.dispose()
 
 
 @pytest.fixture

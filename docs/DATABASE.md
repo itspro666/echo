@@ -193,6 +193,45 @@ CREATE POLICY memories_owner ON memories
 Enable it after every query path sets the setting; enabling it earlier would
 break the worker, which runs without a user context.
 
+## Migrations and how the tests build a schema
+
+`alembic/versions/0001_initial_schema.py` is a frozen snapshot: every table,
+column, constraint and index is written out in it. A revision that rebuilt
+itself from `Base.metadata` would absorb every later model change and stop being
+a record of what was deployed, so revisions here are explicit DDL and a model
+change needs its own revision (`alembic revision --autogenerate`).
+
+Three indexes are PostgreSQL-specific and cannot be expressed portably, so the
+migration issues them as raw SQL after the tables: `ix_memories_embedding_hnsw`
+(HNSW over the vector column), `ix_memories_content_fts` (GIN over
+`to_tsvector`) and `ix_messages_content_trgm` (GIN with `gin_trgm_ops`). They
+exist in the database and not on the ORM metadata, so the schema-parity test
+allows exactly those three names and nothing else.
+
+### The test database
+
+`tests/conftest.py` builds the schema the tests run against by applying the
+migration chain, not by `create_all`:
+
+1. derive a throwaway database name from `ECHO_DATABASE_URL` (`<name>_test`),
+   dropping any leftover of that name and creating it fresh;
+2. run `alembic upgrade head` against it in a subprocess, exactly as CI does;
+3. run the suite against the migrated schema;
+4. drop it again when the session ends.
+
+A developer's own database is never migrated or dropped — only a name ending in
+`_test` is created or removed. Migrations need the `vector` and `pg_trgm`
+extensions; without them the migration fails, and the database-backed tests are
+skipped with a message naming the missing extension. With
+`ECHO_TEST_REQUIRE_DATABASE=1` (CI) that same situation is a failure, so a CI
+run cannot silently pass without running the migrations.
+
+`tests/test_migrations.py` then checks the chain itself: one head, every
+revision resolvable, the database at that head, both extensions installed, the
+tables equal to the modelled tables, the three raw-SQL indexes present, the
+`ON DELETE` rules the account-deletion and audit lifecycle depends on, and
+`compare_metadata` reporting no drift between the migrated schema and the ORM.
+
 ## Migrations
 
 ```bash
