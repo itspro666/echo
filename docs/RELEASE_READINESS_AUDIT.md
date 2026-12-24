@@ -67,7 +67,7 @@ Infrastructure: `.github/workflows`, `docker-compose.yml`, both Dockerfiles,
 | Goals | VERIFIED COMPLETE | 23 database-backed tests, including cross-user isolation |
 | Mood journal | VERIFIED COMPLETE | 14 database-backed tests; no update or delete route exists |
 | Knowledge graph (read API) | VERIFIED COMPLETE (read) | 14 database-backed tests, including endpoint ownership; nothing in the app writes graph rows yet |
-| Settings, export, account deletion | PARTIAL | D2 closed by PR #61, D4 by PR #65; export delivery (D1) remains open |
+| Settings, export, account deletion | VERIFIED COMPLETE | D1 closed by PR #71, D2 by PR #61, D4 by PR #65 |
 | Background workers | PARTIAL | 12 tests cover outbox dispatch, embedding and extraction with fakes; no worker process was run |
 | Database and migrations | VERIFIED COMPLETE (CI) | the suite now builds its schema with `alembic upgrade head` on a throwaway database; 12 migration tests; local apply still blocked by the missing `pg_trgm` in the sandbox build |
 | Tenant isolation | PARTIAL | 10 cross-user tests, all for memories; nothing for conversations, goals, mood, graph, exports |
@@ -190,7 +190,16 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 
 ## 16. Reproducible defects
 
-### D1 — A requested data export never completes (High)
+### D1 — A requested data export never completes (High) — **FIXED in PR #71**
+
+> **Status: closed.** `cf97ed92fa38d1f4c4c48cf7ae4e5594eeb6ea80`: the export
+> lifecycle runs end to end — durable request row, dispatched worker, a verified
+> ZIP stored privately, an owner-only download endpoint, hourly expiry that
+> deletes the file, account-purge cleanup and `export.completed`/`failed`/
+> `expired` audit events. Migration 0002 adds the archive metadata. 39
+> database-backed tests, mutation-checked. Expiry defaults to 7 days because the
+> specification names no duration; no status endpoint and no download UI were
+> added. The original finding is kept below for the record.
 
 - **Component**: `backend/app/api/v1/routes/settings.py:44-55`,
   `backend/app/workers/tasks.py:788-808`.
@@ -329,7 +338,7 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 ## 17. Release blockers
 
 1. ~~**D2** — account deletion does not purge~~ — fixed in PR #61.
-2. **D1** — export request accepted and never completed (false success).
+2. ~~**D1** — export request accepted and never completed (false success)~~ — fixed in PR #71.
 3. ~~**D3** — production hardening not enforced~~ — fixed in PR #63.
 4. ~~**D4** — audit trail missing for deletions and exports~~ — fixed in PR #65.
 5. ~~**D7** — three resources with no verification of ownership~~ — fixed in PR #69.
@@ -386,7 +395,7 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 2. **D3** — disable docs and debug in production.
 3. **D4** — write audit events for deletions and exports.
 4. **D7** — database-backed CRUD and isolation tests for goals, mood and graph.
-5. **D1** — dispatch the export task and either deliver the archive or refuse
+5. ~~**D1** — dispatch the export task and either deliver the archive or refuse
    the request.
 6. ~~**D6** — exercise the migration in the test fixture~~ — done in PR #67.
 7. **D8** — a Redis-backed CI job that runs a worker.
