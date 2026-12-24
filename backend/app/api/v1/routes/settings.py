@@ -12,7 +12,7 @@ from app.models.account import User
 from app.models.system import DataExportRequest, UserSettings
 from app.schemas.common import MessageResponse
 from app.schemas.insights import SettingsOut, SettingsUpdate
-from app.services import account_service
+from app.services import account_service, audit_service
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -52,6 +52,17 @@ def request_export(user: User = Depends(get_current_user), session: Session = De
         requested_at=datetime.now(UTC),
     )
     session.add(request)
+    session.flush()
+    # The request was accepted, and that is all that happened: no event claims an
+    # archive was built or delivered, because nothing builds one yet.
+    audit_service.record_event(
+        session,
+        action=audit_service.EXPORT_REQUESTED,
+        user_id=user.id,
+        resource_type="data_export_request",
+        resource_id=str(request.id),
+        metadata={"format": request.format},
+    )
     session.commit()
     return MessageResponse(message=f"export requested ({request.id})")
 

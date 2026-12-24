@@ -281,7 +281,10 @@ def test_the_purge_removes_every_row_the_account_owns(db_session, worker):
 
     # The audit trail is kept, detached from the account it describes.
     audits = db_session.scalars(select(AuditEvent)).all()
-    assert [event.user_id for event in audits] == [None]
+    # Every audit row outlives the account, detached from it. The seeded
+    # registration event is still there, alongside the purge event added later.
+    assert {event.user_id for event in audits} == {None}
+    assert "user.registered" in {event.action for event in audits}
 
     # The job record survives the cascade and says what happened.
     db_session.expire_all()
