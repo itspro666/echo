@@ -69,7 +69,8 @@ def provider_with(client: FakeClient, **kwargs) -> OpenAIProvider:
 
 
 def embedding_provider_with(client: FakeClient) -> OpenAIEmbeddingProvider:
-    provider = OpenAIEmbeddingProvider(api_key="sk-test")
+    # OpenAI's model returns 1536 dimensions; the fake client answers with that.
+    provider = OpenAIEmbeddingProvider(api_key="sk-test", dimensions=1536)
     provider._client = lambda: client  # type: ignore[method-assign]
     return provider
 

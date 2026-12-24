@@ -44,12 +44,18 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # ai providers
-    ai_provider: str = "openai"
+    ai_provider: str = "ollama"
     openai_api_key: str = ""
     llm_model: str = "gpt-4o-mini"
     embedding_model: str = "text-embedding-3-small"
-    embedding_dimensions: int = 1536
+    # Local-first: nomic-embed-text returns 768-dimensional vectors, which is what
+    # the memories.embedding column holds. OpenAI's 1536 would need a migration.
+    embedding_dimensions: int = 768
     llm_timeout_seconds: int = 60
+    # Local Ollama: no API key, no paid requests.
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_extraction_model: str = "qwen3.5:4b"
+    ollama_embedding_model: str = "nomic-embed-text:latest"
 
     # memory engine
     memory_retrieval_limit: int = 5

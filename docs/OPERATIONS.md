@@ -114,16 +114,56 @@ memories 2, audit events 10) and `alembic_version` at `0002`. A restore carries
 the schema and `alembic_version` with it, so `alembic upgrade head` afterwards is
 a no-op on a current dump and applies any later revision on an older one.
 
-## Optional AI provider
+## The AI provider: local Ollama by default
 
-`ECHO_OPENAI_API_KEY` is the only optional setting with real consequences. With
-it empty the application still runs: accounts, memories, conversations without a
-completion, goals, mood, graph, export and account deletion all work, and the
-memory extraction and embedding dispatchers report `waiting_for_provider` instead
-of failing. A chat request returns a sanitised error rather than an internal one.
-The extraction evaluation (`python -m app.services.memory_engine.evaluation`)
-needs the key and was therefore not run; no precision or recall figure is
-recorded anywhere.
+ECHO runs against local models and needs no paid API key. Ollama serves both
+models on one port:
+
+```sh
+ollama pull qwen3.5:4b              # chat + memory extraction
+ollama pull nomic-embed-text:latest # embeddings, 768 dimensions
+ollama serve                        # http://localhost:11434
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `ECHO_AI_PROVIDER` | `ollama` | `ollama` (local) or `openai` (needs `ECHO_OPENAI_API_KEY`) |
+| `ECHO_OLLAMA_BASE_URL` | `http://localhost:11434` | native Windows/macOS/Linux runs |
+| `ECHO_OLLAMA_EXTRACTION_MODEL` | `qwen3.5:4b` | chat and structured memory extraction |
+| `ECHO_OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text:latest` | embeddings |
+| `ECHO_EMBEDDING_DIMENSIONS` | `768` | must match the model and `memories.embedding` |
+
+**Windows (native):** `http://localhost:11434`, as above.
+**Docker:** the API and worker containers reach the host through
+`http://host.docker.internal:11434`; Compose sets that default and adds the
+`host-gateway` mapping Linux needs. Never publish Ollama's port to the internet.
+
+**Thinking is off.** Every chat request carries `think: false`. If a server
+rejects that parameter the provider retries once without it and remembers for
+the rest of the process; the reply is read from `message.content` only, and
+`message.thinking` is never read, logged or stored. A response that contains
+only reasoning and no answer is an error.
+
+**Output is bounded per task** (`app/providers/limits.py`): extraction and
+entity extraction 256 tokens, classification 128, summaries 256, normal
+responses 512, long summaries 768, capped at 2048. Each call sends the ceiling
+as `options.num_predict`, and a caller can override it per request.
+
+**Embeddings are 768-dimensional.** Migration 0003 moved `memories.embedding`
+from `vector(1536)` to `vector(768)`; a vector of any other length is refused
+before it reaches the database, and the HNSW index was rebuilt for the new type.
+Switching back to a 1536-dimensional OpenAI embedding model needs a new migration.
+
+**Health and failure.** `GET /api/v1/health/ready` reports the configured
+provider. An unreachable Ollama or a missing model produces a clear error naming
+the address or the `ollama pull` command — never a silent fall back to a paid
+API. The extraction and embedding dispatchers report `waiting_for_provider` only
+when the selected provider is genuinely unusable (OpenAI without a key).
+
+**Extraction evaluation.** `python -m app.services.memory_engine.evaluation`
+runs against whichever provider is configured. It was **not** run: no Ollama
+server is reachable from the build environment, and reporting a score without
+real inference would be fabricated.
 
 ### Limits of that verification
 

@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.errors import NotFoundError
 from app.core.logging import get_logger
 from app.db.session import get_session_factory
+from app.providers.registry import provider_is_ready
 from app.services.auth_service import purge_expired_tokens
 from app.workers.celery_app import celery
 
@@ -101,10 +102,9 @@ def dispatch_memory_embedding_outbox(batch_size: int = 50) -> dict:
     dispatcher records its successful publish; conditional state transitions
     prevent the dispatcher from overwriting a worker's processing/completed state.
     """
-    from app.core.config import settings
     from app.models.system import BackgroundJob
 
-    if settings.ai_provider.lower() != "openai" or not settings.openai_api_key:
+    if not provider_is_ready():
         return {"status": "waiting_for_provider", "claimed": 0, "published": 0}
 
     now = datetime.now(UTC)
@@ -266,10 +266,9 @@ def _reschedule_memory_extraction_job_in_new_session(
 @celery.task
 def dispatch_memory_extraction_outbox(batch_size: int = 50) -> dict:
     """Publish durable memory-extraction jobs and reclaim abandoned dispatches."""
-    from app.core.config import settings
     from app.models.system import BackgroundJob
 
-    if settings.ai_provider.lower() != "openai" or not settings.openai_api_key:
+    if not provider_is_ready():
         return {"status": "waiting_for_provider", "claimed": 0, "published": 0}
 
     now = datetime.now(UTC)

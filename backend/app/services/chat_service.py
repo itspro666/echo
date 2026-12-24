@@ -10,14 +10,13 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.errors import NotFoundError, PermissionDeniedError
 from app.core.logging import get_logger
 from app.models.chat import Conversation, Message
 from app.models.goals import Goal
 from app.models.system import BackgroundJob, UserSettings
 from app.providers.base import ChatMessage
-from app.providers.registry import get_ai_provider, get_embedding_provider
+from app.providers.registry import get_ai_provider, get_embedding_provider, provider_is_ready
 from app.services.memory_engine.extraction import classify
 from app.services.memory_service import retrieve
 from app.services.reasoning.prompt import build_system_prompt, build_user_context
@@ -148,7 +147,7 @@ def prepare_turn(
 
 def _safe_embedding(text: str) -> list[float] | None:
     """Embeddings are optional at runtime: a missing key must not break chat."""
-    if not settings.openai_api_key:
+    if not provider_is_ready():
         return None
     provider = get_embedding_provider()
     import asyncio

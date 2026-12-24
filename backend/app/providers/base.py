@@ -70,3 +70,16 @@ class EmbeddingProvider(Protocol):
     async def generate_embedding(self, text: str) -> list[float]: ...
 
     async def generate_batch_embeddings(self, texts: list[str]) -> list[list[float]]: ...
+
+
+def validate_required_fields(data: dict, schema: dict) -> dict:
+    """Minimal shape check: required keys present, no silent None substitutes."""
+    required = schema.get("required", []) if isinstance(schema, dict) else []
+    missing = [key for key in required if key not in data]
+    if missing:
+        from app.core.errors import ProviderError
+
+        raise ProviderError(
+            "the provider response was missing fields", details={"missing": missing}
+        )
+    return data
