@@ -1,5 +1,8 @@
 # Roadmap and current status
 
+> **Release direction:** This roadmap is an implementation inventory, not proof that ECHO is ready for everyday use. The active priority is consolidation and release validation, not new feature work. Follow [Release Readiness](RELEASE_READINESS.md) and do not describe a capability as complete without end-to-end evidence. The full audit must record verified, partial, defective, blocked, and unverified areas before further implementation is selected.
+
+
 ## What is implemented in this repository
 
 - [x] Database schema for every module, with constraints, indexes and a migration
