@@ -32,3 +32,6 @@ media/
 .idea/
 .vscode/
 .DS_Store
+
+# Generated user exports (never committed)
+var/

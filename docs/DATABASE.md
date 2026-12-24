@@ -149,6 +149,47 @@ row stores content, credentials or tokens. A repeated deletion request that
 queues no new job writes no second event; each failed purge attempt writes one
 failure row, bounded by the five-attempt retry cap.
 
+## Data export lifecycle
+
+`data_export_requests` is the whole state machine; there is no second job table.
+
+| Status | Meaning | Set by |
+|---|---|---|
+| `requested` | accepted, waiting for a worker (or waiting for a retry) | the request endpoint, and the worker after a retryable failure |
+| `processing` | a worker is building the archive; `started_at` marks the claim | `build_user_export` |
+| `completed` | archive stored and verified; `storage_key`, `archive_size_bytes`, `completed_at`, `expires_at` set | `build_user_export`, after the storage check |
+| `failed` | terminal; `failure_reason` holds the exception class only | the worker after `EXPORT_MAX_ATTEMPTS`, or an account that is no longer active |
+| `expired` | the download window has passed and the file is gone | `purge_expired_exports` |
+
+`started_at` is a lease: the dispatcher claims a row by setting it, so a second
+sweep inside the ten-minute window cannot publish the same request twice, and a
+row whose lease has expired is picked up again. `POST /settings/export` reuses a
+request that is still `requested` or `processing` instead of queueing a second
+archive. `GET /settings/export/{id}/download` answers `404` for an export that is
+missing or belongs to someone else, and `409` for one that is unfinished, failed
+or expired.
+
+The archive is a ZIP with one JSON file per domain (`profile`, `settings`,
+`memories`, `memory_versions`, `entities`, `relationships`, `conversations`,
+`messages`, `goals`, `mood`) plus `manifest.json`. Every field is named
+explicitly: password hashes, tokens, API keys, consents, audit events and job
+rows are not exported, and no model is serialised wholesale.
+
+### Export archive storage
+
+Archives are files on the API host, in `ECHO_EXPORT_STORAGE_DIR` (default
+`var/exports`, ignored by git). The key is the export request's UUID plus `.zip`
+and nothing else; `export_storage.path_for` rejects any key that is not a plain
+file name inside that directory, so a stored value cannot become a path outside
+it. Files are written to a temporary name, flushed, `chmod 600`, then renamed, so
+a partial archive is never visible under its final name; the stored size is read
+back and compared before the request is marked completed. Nothing serves the
+directory — the only way to a file is the authenticated download endpoint.
+Expiry is `ECHO_EXPORT_EXPIRY_DAYS` (default 7), a conservative policy default
+because the specification names no duration. `purge_expired_exports` (hourly)
+marks expired rows and deletes their files; the account purge deletes a user's
+archives after the transaction that removes the account commits.
+
 ## Embedding dimension
 
 `memories.embedding` is `Vector(settings.embedding_dimensions)`. The provider

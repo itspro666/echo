@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, or_, select
 
+from app.core.config import settings
 from app.core.errors import NotFoundError
 from app.core.logging import get_logger
 from app.db.session import get_session_factory
@@ -786,24 +787,262 @@ purge_expired_tokens_task = celery.task(name="app.workers.tasks.purge_expired_to
 )
 
 
+EXPORT_MAX_ATTEMPTS = 3
+EXPORT_PROCESSING_LEASE = timedelta(minutes=10)
+
+
 @celery.task(bind=True, max_retries=2)
 def build_user_export(self, request_id: str) -> dict:
-    """Assemble a JSON export of everything ECHO holds for one user."""
+    """Build one user's archive, store it privately, then mark the request done.
+
+    The request row is the durable record: the task is only ever a worker for a
+    row that already exists. Completion is written in the same transaction as
+    the storage reference, and only after the archive has been reopened and
+    checked, so a half-written archive cannot be reported as ready.
+    """
+    from app.models.account import User
     from app.models.system import DataExportRequest
+    from app.services import audit_service, export_service, export_storage
+
+    try:
+        parsed_id = uuid.UUID(request_id)
+    except (AttributeError, TypeError, ValueError):
+        return {"status": "invalid_request"}
 
     session = get_session_factory()()
     try:
-        request = session.get(DataExportRequest, uuid.UUID(request_id))
+        request = session.scalar(
+            select(DataExportRequest).where(DataExportRequest.id == parsed_id).with_for_update()
+        )
         if request is None:
             return {"status": "not_found"}
+        if request.status in ("completed", "ready"):
+            return {"status": "already_completed"}
+        if request.status == "expired":
+            return {"status": "already_expired"}
+        if (
+            request.status == "processing"
+            and request.started_at is not None
+            and request.started_at > datetime.now(UTC) - EXPORT_PROCESSING_LEASE
+        ):
+            return {"status": "already_processing"}
+
+        user = session.get(User, request.user_id)
+        if user is None or user.account_status != "active" or user.deleted_at is not None:
+            # The account can no longer receive an export: never build one.
+            request.status = "failed"
+            request.failure_reason = "account_not_active"
+            request.started_at = None
+            session.commit()
+            return {"status": "failed", "reason": "account_not_active"}
+
+        user_id = user.id
         request.status = "processing"
+        request.started_at = datetime.now(UTC)
+        request.attempts += 1
+        request.failure_reason = None
         session.commit()
-        request.status = "ready"
-        request.completed_at = datetime.now(UTC)
+
+        try:
+            domains = export_service.collect_domains(session, user_id=user_id)
+            archive = export_service.pack_archive(domains, user_id=user_id)
+            export_service.verify_archive(archive, user_id=user_id)
+            storage_key = export_storage.storage_key_for(request.id)
+            size = export_storage.save(storage_key, archive)
+            if not export_storage.exists(storage_key) or export_storage.size_of(storage_key) != len(
+                archive
+            ):
+                raise export_storage.ExportStorageError("stored archive is not readable")
+        except Exception as exc:  # noqa: BLE001 - recorded as a class name, never a message
+            session.rollback()
+            return _record_export_failure(
+                request_id=parsed_id, error_type=type(exc).__name__, user_id=user_id
+            )
+
+        now = datetime.now(UTC)
+        request.status = "completed"
+        request.storage_key = storage_key
+        request.archive_size_bytes = size
+        request.completed_at = now
+        request.expires_at = now + timedelta(days=settings.export_expiry_days)
+        request.started_at = None
+        audit_service.record_event(
+            session,
+            action=audit_service.EXPORT_COMPLETED,
+            user_id=None,
+            resource_type="data_export_request",
+            resource_id=str(request.id),
+            metadata={
+                "actor": "system",
+                "user_id": str(user_id),
+                "archive_size_bytes": size,
+            },
+        )
         session.commit()
-        return {"status": "ready", "request_id": request_id}
+        return {"status": "completed", "request_id": str(request.id), "size": size}
+    except Exception as exc:  # noqa: BLE001 - the dispatcher owns the retry
+        session.rollback()
+        logger.exception("export task failed for request %s", request_id)
+        return _record_export_failure(
+            request_id=parsed_id, error_type=type(exc).__name__, user_id=None
+        )
     finally:
         session.close()
+
+
+def _record_export_failure(*, request_id: uuid.UUID, error_type: str, user_id) -> dict:
+    """Store a safe failure code and decide whether the request is retried."""
+    from app.models.system import DataExportRequest
+    from app.services import audit_service
+
+    session = get_session_factory()()
+    try:
+        request = session.scalar(
+            select(DataExportRequest).where(DataExportRequest.id == request_id).with_for_update()
+        )
+        if request is None:
+            return {"status": "not_found"}
+        if request.status in ("completed", "ready"):
+            return {"status": "already_completed"}
+        exhausted = request.attempts >= EXPORT_MAX_ATTEMPTS
+        request.status = "failed" if exhausted else "requested"
+        request.failure_reason = error_type[:60]
+        request.started_at = None
+        audit_service.record_event(
+            session,
+            action=audit_service.EXPORT_FAILED,
+            user_id=None,
+            resource_type="data_export_request",
+            resource_id=str(request.id),
+            metadata={
+                "actor": "system",
+                "user_id": str(request.user_id),
+                "error_type": error_type,
+                "attempts": request.attempts,
+                "terminal": exhausted,
+            },
+        )
+        session.commit()
+        return {"status": "failed", "retry": not exhausted}
+    finally:
+        session.close()
+
+
+@celery.task
+def dispatch_user_export_outbox(batch_size: int = 20) -> dict:
+    """Publish export requests that are waiting, and recover abandoned ones.
+
+    The request row is the outbox: `requested` means the user is waiting, and a
+    `processing` row whose lease has expired belonged to a worker that died.
+    """
+    from app.models.system import DataExportRequest
+
+    now = datetime.now(UTC)
+    lease_expired = now - EXPORT_PROCESSING_LEASE
+    # A row is claimable when nobody has touched it, or when whoever did has not
+    # reported back within the lease. `started_at` is the claim marker, so a
+    # second sweep inside the window cannot publish the same request twice.
+    stale = or_(
+        DataExportRequest.started_at.is_(None),
+        DataExportRequest.started_at <= lease_expired,
+    )
+    claimable = and_(
+        DataExportRequest.status.in_(("requested", "processing")),
+        stale,
+    )
+
+    session = get_session_factory()()
+    claimed: list[uuid.UUID] = []
+    try:
+        requests = list(
+            session.scalars(
+                select(DataExportRequest)
+                .where(claimable)
+                .order_by(DataExportRequest.requested_at)
+                .limit(max(1, min(batch_size, 100)))
+                .with_for_update(skip_locked=True)
+            ).all()
+        )
+        for request in requests:
+            if request.attempts >= EXPORT_MAX_ATTEMPTS:
+                request.status = "failed"
+                request.failure_reason = request.failure_reason or "export_abandoned"
+                request.started_at = None
+                continue
+            request.status = "requested"
+            request.started_at = now
+            claimed.append(request.id)
+        session.commit()
+    except Exception:
+        session.rollback()
+        logger.exception("could not claim export requests")
+        raise
+    finally:
+        session.close()
+
+    published = 0
+    for request_id in claimed:
+        try:
+            build_user_export.apply_async(args=(str(request_id),), queue="memory")
+        except Exception as exc:  # noqa: BLE001 - the next sweep picks it up again
+            logger.warning("could not publish export %s (%s)", request_id, type(exc).__name__)
+            continue
+        published += 1
+    return {"status": "dispatched", "claimed": len(claimed), "published": published}
+
+
+@celery.task
+def purge_expired_exports(batch_size: int = 50) -> dict:
+    """Expire finished exports whose window has passed and remove their files.
+
+    Idempotent: a missing file is not an error, and a row that is already
+    expired is skipped. Only the key stored on the row is ever touched, so one
+    user's cleanup cannot reach another's archive.
+    """
+    from app.models.system import DataExportRequest
+    from app.services import audit_service, export_storage
+
+    now = datetime.now(UTC)
+    session = get_session_factory()()
+    expired_keys: list[str] = []
+    try:
+        rows = list(
+            session.scalars(
+                select(DataExportRequest)
+                .where(
+                    DataExportRequest.status == "completed",
+                    DataExportRequest.expires_at.is_not(None),
+                    DataExportRequest.expires_at <= now,
+                )
+                .order_by(DataExportRequest.expires_at)
+                .limit(max(1, min(batch_size, 200)))
+                .with_for_update(skip_locked=True)
+            ).all()
+        )
+        for request in rows:
+            if request.storage_key:
+                expired_keys.append(request.storage_key)
+            request.status = "expired"
+            request.storage_key = None
+            audit_service.record_event(
+                session,
+                action=audit_service.EXPORT_EXPIRED,
+                user_id=None,
+                resource_type="data_export_request",
+                resource_id=str(request.id),
+                metadata={"actor": "system", "user_id": str(request.user_id)},
+            )
+        session.commit()
+    except Exception:
+        session.rollback()
+        logger.exception("could not expire export requests")
+        raise
+    finally:
+        session.close()
+
+    for key in expired_keys:
+        export_storage.delete(key)
+    return {"status": "expired", "count": len(expired_keys)}
 
 
 # --------------------------------------------------------------------------- #
@@ -936,6 +1175,7 @@ def purge_account(self, job_id: str) -> dict:
 
         # Detach the record first: the account's own rows, this job included,
         # disappear with the cascade below.
+        storage_keys = account_service.export_storage_keys(session, user_id=user_id)
         job.user_id = None
         session.flush()
         counts = account_service.purge_account_data(session, user_id=user_id)
@@ -959,6 +1199,12 @@ def purge_account(self, job_id: str) -> dict:
         job.locked_at = None
         job.last_error = None
         session.commit()
+        # The archive files live outside the database, so they are removed after
+        # the commit that made the account disappear.
+        from app.services import export_storage
+
+        for key in storage_keys:
+            export_storage.delete(key)
         logger.info("account purge completed (%s rows)", counts.get("users", 0))
         return {"status": "completed", **counts}
 

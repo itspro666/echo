@@ -54,7 +54,7 @@ def test_the_history_has_exactly_one_head():
 
 
 def test_the_head_is_the_expected_revision():
-    assert script_directory().get_current_head() == "0001"
+    assert script_directory().get_current_head() == "0002"
 
 
 def test_every_revision_resolves_back_to_the_initial_one():

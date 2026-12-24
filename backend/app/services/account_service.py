@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -77,6 +77,19 @@ def request_account_deletion(session: Session, *, user_id: uuid.UUID) -> Backgro
         )
     session.commit()
     return None
+
+
+def export_storage_keys(session: Session, *, user_id: uuid.UUID) -> list[str]:
+    """Archive keys this account still has on disk, collected before the purge."""
+    from app.models.system import DataExportRequest
+
+    keys = session.scalars(
+        select(DataExportRequest.storage_key).where(
+            DataExportRequest.user_id == user_id,
+            DataExportRequest.storage_key.is_not(None),
+        )
+    ).all()
+    return [key for key in keys if key]
 
 
 def purge_account_data(session: Session, *, user_id: uuid.UUID) -> dict[str, int]:

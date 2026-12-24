@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     memory_dedup_threshold: float = 0.92
     memory_retention_days: int = 730
 
+    # data export
+    # Archives are private files on the API host, never under a static directory.
+    export_storage_dir: str = "var/exports"
+    # How long a finished archive stays downloadable. No duration is specified in
+    # the product spec, so this is a conservative default awaiting confirmation.
+    export_expiry_days: int = 7
+
     @field_validator("env", mode="before")
     @classmethod
     def _normalise_env(cls, value):

@@ -1,18 +1,20 @@
 """User settings, privacy controls and data export requests."""
 
+import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session
-from app.core.errors import NotFoundError
+from app.core.errors import ConflictError, NotFoundError
 from app.models.account import User
 from app.models.system import DataExportRequest, UserSettings
 from app.schemas.common import MessageResponse
 from app.schemas.insights import SettingsOut, SettingsUpdate
-from app.services import account_service, audit_service
+from app.services import account_service, audit_service, export_storage
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -45,6 +47,19 @@ def update_settings(
 @router.post("/export", response_model=MessageResponse, status_code=202)
 def request_export(user: User = Depends(get_current_user), session: Session = Depends(get_session)):
     """Queue a full export; the worker builds the archive."""
+    pending = session.scalar(
+        select(DataExportRequest)
+        .where(
+            DataExportRequest.user_id == user.id,
+            DataExportRequest.status.in_(("requested", "processing")),
+        )
+        .order_by(DataExportRequest.requested_at.desc())
+    )
+    if pending is not None:
+        # One export in flight per account: a repeated request reuses it rather
+        # than queueing a second archive for the same data.
+        return MessageResponse(message=f"export requested ({pending.id})")
+
     request = DataExportRequest(
         user_id=user.id,
         status="requested",
@@ -65,6 +80,50 @@ def request_export(user: User = Depends(get_current_user), session: Session = De
     )
     session.commit()
     return MessageResponse(message=f"export requested ({request.id})")
+
+
+@router.get("/export/{export_id}/download")
+def download_export(
+    export_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    """Download a finished archive, for its owner only.
+
+    A missing export and another user's export answer the same way, so the
+    endpoint cannot be used to learn that someone else's export exists.
+    """
+    request = session.scalar(
+        select(DataExportRequest).where(
+            DataExportRequest.id == export_id, DataExportRequest.user_id == user.id
+        )
+    )
+    if request is None:
+        raise NotFoundError("export not found")
+    if request.status in ("requested", "processing"):
+        raise ConflictError("export is still being prepared")
+    if request.status == "failed":
+        raise ConflictError("export failed")
+    if request.status == "expired" or (
+        request.expires_at is not None and request.expires_at <= datetime.now(UTC)
+    ):
+        raise ConflictError("export has expired")
+    if request.status not in ("completed", "ready") or not request.storage_key:
+        raise ConflictError("export is not ready")
+
+    try:
+        path = export_storage.path_for(request.storage_key)
+    except export_storage.ExportStorageError as exc:
+        raise NotFoundError("export archive is not available") from exc
+    if not path.is_file():
+        raise NotFoundError("export archive is not available")
+
+    completed = request.completed_at or request.requested_at
+    return FileResponse(
+        path,
+        media_type="application/zip",
+        filename=f"echo-export-{completed.date().isoformat()}.zip",
+    )
 
 
 @router.delete("/account", response_model=MessageResponse)
