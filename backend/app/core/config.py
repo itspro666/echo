@@ -9,6 +9,11 @@ from functools import lru_cache
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# The only environment names ECHO recognises. Anything else is a configuration
+# mistake that would otherwise silently behave like development.
+ENVIRONMENTS = ("development", "test", "production")
+ENV_ALIASES = {"dev": "development", "prod": "production"}
+
 
 class Settings(BaseSettings):
     """Runtime configuration for the ECHO backend."""
@@ -22,7 +27,7 @@ class Settings(BaseSettings):
 
     # application
     env: str = "development"
-    debug: bool = True
+    debug: bool = False
     secret_key: str = "dev-only-change-me"  # noqa: S105 - rejected when env=production
     access_token_minutes: int = 30
     refresh_token_days: int = 30
@@ -52,6 +57,25 @@ class Settings(BaseSettings):
     memory_min_importance: float = 0.25
     memory_dedup_threshold: float = 0.92
     memory_retention_days: int = 730
+
+    @field_validator("env", mode="before")
+    @classmethod
+    def _normalise_env(cls, value):
+        """Accept one spelling per environment, whatever case it arrives in."""
+        text = "development" if value is None else str(value).strip().lower()
+        text = ENV_ALIASES.get(text, text)
+        if text not in ENVIRONMENTS:
+            raise ValueError(f"ECHO_ENV must be one of: {', '.join(ENVIRONMENTS)}")
+        return text
+
+    @field_validator("debug")
+    @classmethod
+    def _reject_debug_in_production(cls, value: bool, info):
+        """Debug is a development tool; production must never turn it on."""
+        env = (info.data or {}).get("env", "development")
+        if env == "production" and value:
+            raise ValueError("ECHO_DEBUG must be false in production")
+        return value
 
     @field_validator("secret_key")
     @classmethod
