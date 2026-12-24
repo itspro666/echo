@@ -11,6 +11,7 @@ import uuid
 import pytest
 from sqlalchemy import func, select
 
+from app.core.config import settings
 from app.core.errors import ConflictError, NotFoundError
 from app.models.account import User
 from app.models.chat import Conversation, Message
@@ -101,7 +102,7 @@ def test_content_edit_appends_a_version_and_invalidates_the_vector(db_session, u
         user=user,
         content="Prefers practical examples",
         memory_type="preference",
-        embedding=[0.01] * 1536,
+        embedding=[0.01] * settings.embedding_dimensions,
     )
     assert memory.embedding is not None
 
@@ -398,13 +399,14 @@ def test_retrieval_records_access_for_the_surfacing_user_only(db_session, user, 
 
 
 def test_a_stored_embedding_round_trips_through_pgvector(db_session, user):
-    vector = [0.0] * 1535 + [1.0]
+    dimensions = settings.embedding_dimensions
+    vector = [0.0] * (dimensions - 1) + [1.0]
     memory = store_memory(db_session, user=user, content="Vector round trip", embedding=vector)
 
     db_session.expire_all()
     stored = db_session.get(Memory, memory.id)
     assert stored is not None and stored.embedding is not None
-    assert len(stored.embedding) == 1536
+    assert len(stored.embedding) == dimensions
     assert stored.embedding[-1] == pytest.approx(1.0)
 
     # Distance search must find it for a near-identical query vector.

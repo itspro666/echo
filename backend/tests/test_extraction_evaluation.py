@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.config import settings
 from app.core.errors import ProviderError
 from app.models.memory import MEMORY_TYPES
 from app.services.memory_engine import evaluation
@@ -302,7 +303,10 @@ class TestLabelledSet:
 
 class TestCommandLine:
     def test_refuses_to_score_without_a_provider_key(self, monkeypatch, capsys):
-        monkeypatch.setattr(evaluation.settings, "openai_api_key", "")
+        # An OpenAI provider with no key is the "nothing to call" case; the
+        # default is now local Ollama, which needs no key at all.
+        monkeypatch.setattr(settings, "ai_provider", "openai")
+        monkeypatch.setattr(settings, "openai_api_key", "")
 
         exit_code = main(["--cases", str(FIXTURE)])
 
@@ -310,7 +314,7 @@ class TestCommandLine:
         assert "fabricated result" in capsys.readouterr().err
 
     def test_runs_against_a_stub_provider(self, monkeypatch, capsys):
-        monkeypatch.setattr(evaluation.settings, "openai_api_key", "sk-test")
+        monkeypatch.setattr(settings, "openai_api_key", "sk-test")
         provider = StubProvider()
         monkeypatch.setattr("app.providers.registry.get_ai_provider", lambda: provider)
 
@@ -323,7 +327,7 @@ class TestCommandLine:
         assert payload["recall"] == 0.0
 
     def test_fails_when_a_threshold_is_missed(self, monkeypatch, capsys):
-        monkeypatch.setattr(evaluation.settings, "openai_api_key", "sk-test")
+        monkeypatch.setattr(settings, "openai_api_key", "sk-test")
         monkeypatch.setattr("app.providers.registry.get_ai_provider", lambda: StubProvider())
 
         exit_code = main(["--cases", str(FIXTURE), "--min-recall", "0.9"])

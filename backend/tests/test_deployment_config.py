@@ -153,3 +153,25 @@ def test_kombu_and_celery_are_pinned():
     _pinned("kombu")
     _pinned("celery")
     _pinned("redis")
+
+
+# --------------------------------------------------------------------------- #
+# Local AI provider networking
+# --------------------------------------------------------------------------- #
+
+
+def test_the_containers_reach_ollama_on_the_host():
+    """localhost inside a container is the container: the host needs a name."""
+    for name in ("backend", "worker"):
+        environment = environment_of(name)
+        assert "host.docker.internal" in environment["ECHO_OLLAMA_BASE_URL"], name
+        assert "host.docker.internal:host-gateway" in SERVICES[name]["extra_hosts"], name
+
+
+def test_the_default_provider_is_local():
+    from app.core.config import Settings
+
+    defaults = Settings()
+    assert defaults.ai_provider == "ollama"
+    assert defaults.ollama_base_url.startswith("http://localhost:11434")
+    assert defaults.embedding_dimensions == 768

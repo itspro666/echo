@@ -244,7 +244,7 @@ def test_safe_embedding_uses_a_fresh_event_loop(monkeypatch):
     from app.services import chat_service
 
     provider = SimpleNamespace(generate_embedding=AsyncMock(return_value=[0.1, 0.2, 0.3]))
-    monkeypatch.setattr(chat_service.settings, "openai_api_key", "test-api-key")
+    monkeypatch.setattr(chat_service, "provider_is_ready", lambda: True)
     monkeypatch.setattr(chat_service, "get_embedding_provider", lambda: provider)
 
     result = chat_service._safe_embedding("memory text")

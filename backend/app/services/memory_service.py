@@ -21,6 +21,7 @@ from app.core.errors import ConflictError, NotFoundError
 from app.core.logging import get_logger
 from app.models.memory import Memory, MemoryAccessLog, MemoryVersion
 from app.models.system import BackgroundJob
+from app.providers.registry import provider_is_selected
 from app.services.memory_engine.extraction import confidence_for_verification
 from app.services.memory_engine.ranking import (
     MemoryCandidate,
@@ -38,7 +39,7 @@ def _record_memory_embedding_job(session: Session, memory: Memory) -> bool:
         memory.embedding is not None
         or memory.state not in ("active", "candidate")
         or memory.deleted_at is not None
-        or settings.ai_provider.lower() != "openai"
+        or not provider_is_selected()
     ):
         return False
 

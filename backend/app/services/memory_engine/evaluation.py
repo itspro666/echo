@@ -36,7 +36,6 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from app.core.config import settings
 from app.core.errors import ProviderError
 from app.services.memory_engine.extraction import (
     ExtractedMemory,
@@ -296,10 +295,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print the summary as JSON")
     args = parser.parse_args(argv)
 
-    if not settings.openai_api_key:
+    from app.providers.registry import provider_is_ready
+
+    if not provider_is_ready():
         print(
-            "ECHO_OPENAI_API_KEY is not set: this evaluation calls the real provider, "
-            "and reporting a score without doing so would be a fabricated result.",
+            "the configured AI provider is not usable: this evaluation calls the real "
+            "provider, and reporting a score without doing so would be a fabricated result.",
             file=sys.stderr,
         )
         return 2

@@ -38,6 +38,11 @@ services:
       ECHO_DATABASE_URL: postgresql+psycopg://echo:echo@db:5432/echo
       ECHO_REDIS_URL: redis://redis:6379/0
       ECHO_EXPORT_STORAGE_DIR: /app/var/exports
+      # Ollama runs on the host, not in a container: localhost inside the
+      # container is the container. Set ECHO_OLLAMA_BASE_URL to this in .env.
+      ECHO_OLLAMA_BASE_URL: ${ECHO_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8000:8000"
     volumes:
@@ -65,6 +70,9 @@ services:
       ECHO_REDIS_URL: redis://redis:6379/0
       # The worker writes archives the API serves, so both must see one directory.
       ECHO_EXPORT_STORAGE_DIR: /app/var/exports
+      ECHO_OLLAMA_BASE_URL: ${ECHO_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - exportdata:/app/var/exports
     depends_on:
