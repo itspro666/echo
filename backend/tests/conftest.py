@@ -2,6 +2,7 @@
 
 import os
 import sys
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -106,6 +107,46 @@ def database_engine():
             connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
     finally:
         admin.dispose()
+
+
+@pytest.fixture
+def user_with_token(db_session):
+    """Create a user and a real access token for them."""
+    from app.models.account import User
+    from app.services import auth_service
+
+    def _make(label: str = "User") -> tuple[User, dict[str, str]]:
+        user = User(
+            name=f"{label} User",
+            email=f"{label.lower()}-{uuid.uuid4().hex[:12]}@example.com",
+            password_hash="scrypt$placeholder",
+        )
+        db_session.add(user)
+        db_session.commit()
+        pair = auth_service.issue_tokens(db_session, user)
+        return user, {"Authorization": f"Bearer {pair['access_token']}"}
+
+    return _make
+
+
+@pytest.fixture
+def api_client(db_session):
+    """The real application, with only the database session swapped for the test's.
+
+    Authentication is the real dependency: pass the headers from
+    `user_with_token` and the request is resolved from the bearer token.
+    """
+    from fastapi.testclient import TestClient
+
+    from app.api.deps import get_session
+    from app.main import create_app
+
+    app = create_app()
+    app.dependency_overrides[get_session] = lambda: db_session
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
 
 
 @pytest.fixture
