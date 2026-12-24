@@ -8,6 +8,9 @@ psycopg[binary]==3.2.3
 pgvector==0.3.6
 redis==5.2.1
 celery==5.4.0
+# kombu's Redis transport in 5.7 requires redis-py>=6.4; 5.6 is the newest release
+# that works with the redis version pinned above.
+kombu==5.6.0
 PyJWT==2.10.1
 python-multipart==0.0.20
 httpx==0.28.1
