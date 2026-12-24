@@ -1,6 +1,7 @@
 """Conversations, messages and chat completion."""
 
 import json
+import traceback
 import uuid
 
 from fastapi import APIRouter, Depends, Query
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_session
 from app.core.errors import NotFoundError
+from app.core.logging import get_logger
 from app.models.account import User
 from app.models.chat import Conversation
 from app.providers.registry import get_ai_provider
@@ -23,6 +25,13 @@ from app.schemas.chat import (
 )
 from app.schemas.common import MessageResponse
 from app.services import chat_service
+
+logger = get_logger(__name__)
+
+# The client is told only that the reply failed. Exception text is
+# server-controlled free text: a provider error can carry a key, a request URL
+# or the user's own words, so it never leaves the process.
+GENERIC_STREAM_ERROR = "the response could not be completed"
 
 router = APIRouter(tags=["chat"])
 
@@ -162,7 +171,21 @@ def chat_stream(
                 collected.append(delta)
                 yield f"data: {json.dumps({'type': 'delta', 'text': delta})}\n\n"
         except Exception as exc:  # noqa: BLE001 - surfaced to the client as an event
-            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)})}\n\n"
+            # Diagnostics stay server-side, and carry only what locates the
+            # failure: the exception class and the frames, never its message.
+            logger.error(
+                "chat stream failed",
+                extra={
+                    "extra_fields": {
+                        "conversation_id": str(conversation.id),
+                        "error_type": type(exc).__name__,
+                        "frames": [
+                            frame.strip() for frame in traceback.format_tb(exc.__traceback__)
+                        ],
+                    }
+                },
+            )
+            yield f"data: {json.dumps({'type': 'error', 'message': GENERIC_STREAM_ERROR})}\n\n"
         reply = "".join(collected)
         assistant_row = chat_service.complete_turn(
             session,
