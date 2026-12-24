@@ -64,9 +64,9 @@ Infrastructure: `.github/workflows`, `docker-compose.yml`, both Dockerfiles,
 | Memory lifecycle (create, edit, versions, conflict, supersession, soft delete, deleted visibility) | VERIFIED COMPLETE | 100+ database-backed tests, including cross-user isolation |
 | Memory extraction from conversation | PARTIAL | 9 unit tests + 4 dispatch tests + 7 worker tests with fakes; extraction quality **BLOCKED** (no key) |
 | Memory retrieval and ranking | PARTIAL | 21 engine tests; retrieval exercised against real pgvector; real embeddings **BLOCKED** |
-| Goals | NOT VERIFIED | endpoints and `user_id` filters exist; no test exercises them |
-| Mood journal | NOT VERIFIED | same |
-| Knowledge graph (read API) | NOT VERIFIED | `GET /graph` reads entities/relationships scoped by `user_id`; no test |
+| Goals | VERIFIED COMPLETE | 23 database-backed tests, including cross-user isolation |
+| Mood journal | VERIFIED COMPLETE | 14 database-backed tests; no update or delete route exists |
+| Knowledge graph (read API) | VERIFIED COMPLETE (read) | 14 database-backed tests, including endpoint ownership; nothing in the app writes graph rows yet |
 | Settings, export, account deletion | PARTIAL | D2 closed by PR #61, D4 by PR #65; export delivery (D1) remains open |
 | Background workers | PARTIAL | 12 tests cover outbox dispatch, embedding and extraction with fakes; no worker process was run |
 | Database and migrations | VERIFIED COMPLETE (CI) | the suite now builds its schema with `alembic upgrade head` on a throwaway database; 12 migration tests; local apply still blocked by the missing `pg_trgm` in the sandbox build |
@@ -299,7 +299,16 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
   that compares the migrated schema with the models.
 - **Tests needed**: a schema-parity check.
 
-### D7 — Goals, mood and graph have no tests (Medium)
+### D7 — Goals, mood and graph have no tests (Medium) — **FIXED in PR #69**
+
+> **Status: closed.** `ac9edb6af2cdb265e736a6ee8420a00c30f059e2`: 51 database-backed
+> tests through the real routes and the real bearer-token dependency cover
+> creation, validation, listing, milestone progress, deletion, ownership and
+> cross-user isolation for goals, mood and the graph. Mutation-checked. The graph
+> tests found one gap — `GET /graph` did not verify that an edge's endpoints
+> belonged to the caller — which was corrected in the same PR. The graph still
+> has no write path and mood has no update or delete route. The original finding
+> is kept below.
 
 - **Component**: `backend/app/api/v1/routes/goals.py`, `mood.py`, `graph.py`;
   `frontend/src/pages/Goals.tsx` (3 tests), `Mood.tsx`, `Graph.tsx`.
@@ -323,7 +332,7 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 2. **D1** — export request accepted and never completed (false success).
 3. ~~**D3** — production hardening not enforced~~ — fixed in PR #63.
 4. ~~**D4** — audit trail missing for deletions and exports~~ — fixed in PR #65.
-5. **D7** — three resources with no verification of ownership.
+5. ~~**D7** — three resources with no verification of ownership~~ — fixed in PR #69.
 6. **D8** — no evidence that workers process a job in a real deployment.
 7. **D6** — migration never exercised by the test suite.
 8. **Extraction quality BLOCKED** — no provider key; the memory engine's
