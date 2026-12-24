@@ -130,3 +130,11 @@ class DataExportRequest(Base, UUIDPrimaryKeyMixin):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     download_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Where the archive lives: a key inside the private export directory, never a
+    # path, and never returned to a client.
+    storage_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    archive_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The exception class only, never its message.
+    failure_reason: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

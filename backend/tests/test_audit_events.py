@@ -328,9 +328,11 @@ def test_no_audit_event_carries_private_content_or_credentials(db_session, worke
     memory_service.create_memory(
         db_session, user_id=user_id, content="PRIVATE-MEMORY-TEXT", memory_type="personal_fact"
     )
+    # A finished export from earlier: a pending one would be reused by the request
+    # below instead of creating the new export event this test is about.
     db_session.add(
         DataExportRequest(
-            user_id=user_id, status="requested", format="json", requested_at=datetime.now(UTC)
+            user_id=user_id, status="completed", format="json", requested_at=datetime.now(UTC)
         )
     )
     db_session.commit()

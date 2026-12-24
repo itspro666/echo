@@ -24,6 +24,9 @@ ACCOUNT_DELETION_REQUESTED = "account.deletion_requested"
 ACCOUNT_PURGED = "account.purged"
 ACCOUNT_PURGE_FAILED = "account.purge_failed"
 EXPORT_REQUESTED = "export.requested"
+EXPORT_COMPLETED = "export.completed"
+EXPORT_FAILED = "export.failed"
+EXPORT_EXPIRED = "export.expired"
 
 
 def record_event(
