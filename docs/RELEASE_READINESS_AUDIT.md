@@ -67,7 +67,7 @@ Infrastructure: `.github/workflows`, `docker-compose.yml`, both Dockerfiles,
 | Goals | NOT VERIFIED | endpoints and `user_id` filters exist; no test exercises them |
 | Mood journal | NOT VERIFIED | same |
 | Knowledge graph (read API) | NOT VERIFIED | `GET /graph` reads entities/relationships scoped by `user_id`; no test |
-| Settings, export, account deletion | DEFECTIVE | see D1, D2, D4 |
+| Settings, export, account deletion | PARTIAL | D2 closed by PR #61; export delivery (D1) and audit events (D4) remain open |
 | Background workers | PARTIAL | 12 tests cover outbox dispatch, embedding and extraction with fakes; no worker process was run |
 | Database and migrations | PARTIAL | CI applies `alembic upgrade head` against pgvector; **local** apply blocked (D6) |
 | Tenant isolation | PARTIAL | 10 cross-user tests, all for memories; nothing for conversations, goals, mood, graph, exports |
@@ -211,7 +211,14 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 - **Tests needed**: an API test that a request leads to a completed export with
   the user's own data only, and a test that another user cannot read it.
 
-### D2 — Account deletion never purges (High)
+### D2 — Account deletion never purges (High) — **FIXED in PR #61**
+
+> **Status: closed.** `0cb4c283cac83de4399ff67fc5112153a0ffefc4` queues a durable
+> `account_purge` job with the lock, dispatches it after a 30-day grace period and
+> deletes the account and its cascaded rows in one statement; `audit_events` and
+> the job record survive, detached. 20 database-backed tests, mutation-checked.
+> Worker runtime was not verified — no Redis or Celery process was available
+> (D8). The original finding is kept below for the record.
 
 - **Component**: `backend/app/api/v1/routes/settings.py:58-66`,
   `backend/app/workers/tasks.py` (no purge task).
@@ -290,8 +297,7 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 
 ## 17. Release blockers
 
-1. **D2** — account deletion does not purge (data-protection promise, documented
-   in the spec).
+1. ~~**D2** — account deletion does not purge~~ — fixed in PR #61.
 2. **D1** — export request accepted and never completed (false success).
 3. **D3** — production hardening not enforced.
 4. **D4** — audit trail missing for deletions and exports.
@@ -344,8 +350,8 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 
 ## 22. Recommended sequence of fixes
 
-1. **D2** — implement the purge worker for pending account deletions (privacy
-   promise, data retention).
+1. ~~**D2** — implement the purge worker for pending account deletions~~ — done in
+   PR #61.
 2. **D3** — disable docs and debug in production.
 3. **D4** — write audit events for deletions and exports.
 4. **D7** — database-backed CRUD and isolation tests for goals, mood and graph.
