@@ -24,8 +24,18 @@ def get_graph(
     entities = session.scalars(
         select(MemoryEntity).where(MemoryEntity.user_id == user.id).limit(limit)
     ).all()
+    # Both endpoints must belong to the caller, not just the edge: an edge whose
+    # owner disagrees with its entities would otherwise hand out another user's
+    # entity id.
+    owned_entities = select(MemoryEntity.id).where(MemoryEntity.user_id == user.id)
     relationships = session.scalars(
-        select(MemoryRelationship).where(MemoryRelationship.user_id == user.id).limit(limit * 2)
+        select(MemoryRelationship)
+        .where(
+            MemoryRelationship.user_id == user.id,
+            MemoryRelationship.source_entity_id.in_(owned_entities),
+            MemoryRelationship.target_entity_id.in_(owned_entities),
+        )
+        .limit(limit * 2)
     ).all()
     return {
         "nodes": [
