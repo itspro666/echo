@@ -69,7 +69,7 @@ Infrastructure: `.github/workflows`, `docker-compose.yml`, both Dockerfiles,
 | Knowledge graph (read API) | NOT VERIFIED | `GET /graph` reads entities/relationships scoped by `user_id`; no test |
 | Settings, export, account deletion | PARTIAL | D2 closed by PR #61, D4 by PR #65; export delivery (D1) remains open |
 | Background workers | PARTIAL | 12 tests cover outbox dispatch, embedding and extraction with fakes; no worker process was run |
-| Database and migrations | PARTIAL | CI applies `alembic upgrade head` against pgvector; **local** apply blocked (D6) |
+| Database and migrations | VERIFIED COMPLETE (CI) | the suite now builds its schema with `alembic upgrade head` on a throwaway database; 12 migration tests; local apply still blocked by the missing `pg_trgm` in the sandbox build |
 | Tenant isolation | PARTIAL | 10 cross-user tests, all for memories; nothing for conversations, goals, mood, graph, exports |
 | Frontend | PARTIAL | 121 tests over 9 files (Chat, MemoryCenter, MemoryTimeline, ConflictReviewCard, Goals, api client); Login, Mood, Graph, Settings have none |
 | CI and gates | VERIFIED COMPLETE | both jobs green on `main`; backend `install → lint → typecheck → migrate → test`, frontend `install → lint → typecheck → test → build` |
@@ -282,7 +282,14 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 - **Actual**: `ECHO_API_PREFIX` and `ECHO_DB_ECHO` are missing.
 - **Correction**: add both with their defaults.
 
-### D6 — Test schema is built without migrations (Medium, process)
+### D6 — Test schema is built without migrations (Medium, process) — **FIXED in PR #67**
+
+> **Status: closed.** `c48415deb8d3887e880a85c72041a19e4e4d4321`: revision 0001 is
+> explicit frozen DDL rather than `Base.metadata.create_all`, and the test
+> fixture creates a throwaway `<name>_test` database and applies
+> `alembic upgrade head` to it. 12 migration tests; CI runs the whole suite
+> against the migrated schema. Locally the database-backed tests skip because the
+> sandbox PostgreSQL has no `pg_trgm`. The original finding is kept below.
 
 - **Component**: `backend/tests/conftest.py` (`Base.metadata.create_all`).
 - **Actual**: tests never exercise the migration; drift is caught only by CI's
@@ -372,7 +379,7 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 4. **D7** — database-backed CRUD and isolation tests for goals, mood and graph.
 5. **D1** — dispatch the export task and either deliver the archive or refuse
    the request.
-6. **D6** — exercise the migration in the test fixture.
+6. ~~**D6** — exercise the migration in the test fixture~~ — done in PR #67.
 7. **D8** — a Redis-backed CI job that runs a worker.
 8. With a provider key: run the extraction evaluation and record the numbers.
 
