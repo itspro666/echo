@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import NotFoundError
 from app.models.account import User
 from app.models.system import BackgroundJob
+from app.services import audit_service
 
 ACCOUNT_PURGE_JOB_TYPE = "account_purge"
 
@@ -60,7 +61,20 @@ def request_account_deletion(session: Session, *, user_id: uuid.UUID) -> Backgro
         )
         .on_conflict_do_nothing(index_elements=["dedupe_key"])
     )
-    session.execute(statement)
+    # `RETURNING` is how PostgreSQL reports whether the row was actually created;
+    # the driver's rowcount is -1 for `ON CONFLICT DO NOTHING`.
+    inserted_job_id = session.execute(statement.returning(BackgroundJob.id)).scalar_one_or_none()
+    if inserted_job_id is not None:
+        # One event per request, not per click: a repeated request that queues no
+        # new job is the same request as far as the audit trail is concerned.
+        audit_service.record_event(
+            session,
+            action=audit_service.ACCOUNT_DELETION_REQUESTED,
+            user_id=user_id,
+            resource_type="user",
+            resource_id=str(user_id),
+            metadata={"grace_days": ACCOUNT_PURGE_GRACE.days},
+        )
     session.commit()
     return None
 

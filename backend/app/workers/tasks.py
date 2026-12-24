@@ -895,7 +895,7 @@ def purge_account(self, job_id: str) -> dict:
     The job row is detached from the account before the delete so the record of
     the purge survives the cascade that removes the account's own rows.
     """
-    from app.services import account_service
+    from app.services import account_service, audit_service
 
     try:
         parsed_job_id = uuid.UUID(job_id)
@@ -939,6 +939,21 @@ def purge_account(self, job_id: str) -> dict:
         job.user_id = None
         session.flush()
         counts = account_service.purge_account_data(session, user_id=user_id)
+        # Written in the same transaction as the delete, so it exists exactly
+        # when the purge did. No human actor: the account row is gone and the
+        # worker is not a person.
+        audit_service.record_event(
+            session,
+            action=audit_service.ACCOUNT_PURGED,
+            user_id=None,
+            resource_type="user",
+            resource_id=str(user_id),
+            metadata={
+                "actor": "system",
+                "purge_job_id": str(job.id),
+                "rows_deleted": counts.get("users", 0),
+            },
+        )
         job.status = "completed"
         job.finished_at = datetime.now(UTC)
         job.locked_at = None
@@ -959,6 +974,9 @@ def purge_account(self, job_id: str) -> dict:
 
 
 def _reschedule_account_purge_in_new_session(*, job_id: uuid.UUID, reason: str) -> bool:
+    from app.models.account import User
+    from app.services import audit_service
+
     session = get_session_factory()()
     try:
         job = _get_account_purge_job(session, job_id=job_id)
@@ -973,6 +991,29 @@ def _reschedule_account_purge_in_new_session(*, job_id: uuid.UUID, reason: str) 
             job.locked_at = None
         else:
             _reschedule_embedding_job(job, reason=reason)
+        payload = job.payload or {}
+        try:
+            user_id: uuid.UUID | None = uuid.UUID(payload["user_id"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            user_id = None
+        if user_id is not None and session.get(User, user_id) is None:
+            user_id = None
+        # The failure is recorded once per attempt — bounded by the retry cap —
+        # with the exception class only, never its message.
+        audit_service.record_event(
+            session,
+            action=audit_service.ACCOUNT_PURGE_FAILED,
+            user_id=user_id,
+            resource_type="user",
+            resource_id=str(user_id) if user_id is not None else None,
+            metadata={
+                "actor": "system",
+                "purge_job_id": str(job_id),
+                "attempts": job.attempts,
+                "error_type": reason.rsplit(":", 1)[-1],
+                "terminal": job.status == "failed",
+            },
+        )
         session.commit()
         return True
     except Exception:  # noqa: BLE001 - the lease is the recovery mechanism

@@ -121,6 +121,34 @@ job returns to `queued` with an exponential backoff, `last_error` holds only the
 exception class, and after five attempts the job is marked `failed` for
 inspection. Re-running a completed job is a no-op.
 
+## Audit events
+
+`audit_events` is append-only: one row per security-relevant action, written by
+`app/services/audit_service.py` in the same transaction as the operation it
+describes, so an event exists exactly when that operation does. The actor is a
+user id, or `NULL` for a system action; `metadata` carries identifiers and counts
+only.
+
+| Action | Actor | Resource | Metadata |
+|---|---|---|---|
+| `user.registered` | the new user | `user` | — |
+| `account.deletion_requested` | the requesting user | `user` | `grace_days` |
+| `account.purged` | `NULL` (system worker) | `user` | `actor`, `purge_job_id`, `rows_deleted` |
+| `account.purge_failed` | the account's user | `user` | `actor`, `purge_job_id`, `attempts`, `error_type`, `terminal` |
+| `export.requested` | the requesting user | `data_export_request` | `format` |
+
+`user_id` is `ON DELETE SET NULL`, so an account purge removes the account and
+leaves its audit history behind, detached — the purge completion event is written
+with `user_id = NULL` for the same reason, and the account it refers to is named
+by `resource_id` rather than by a foreign key.
+
+There is no `export.completed` event: nothing builds an export archive yet
+(audit finding D1), and an event must never claim an operation that did not
+happen. Failure rows carry the exception class only, never its message, and no
+row stores content, credentials or tokens. A repeated deletion request that
+queues no new job writes no second event; each failed purge attempt writes one
+failure row, bounded by the five-attempt retry cap.
+
 ## Embedding dimension
 
 `memories.embedding` is `Vector(settings.embedding_dimensions)`. The provider
