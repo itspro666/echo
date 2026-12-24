@@ -1,12 +1,25 @@
 # ECHO — Agent Instructions and Six Core Goals
 
-> This file is the source of truth for coding agents working in this repository. Read it before inspecting, planning, editing, testing, committing, or opening a pull request. Follow it together with `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/DATABASE.md`, and `docs/ROADMAP.md`. If instructions conflict, security and data privacy requirements in the product specification take priority; report the conflict before proceeding.
+> This file is the source of truth for coding agents working in this repository. Read it before inspecting, planning, editing, testing, committing, or opening a pull request. Follow it together with `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/DATABASE.md`, `docs/ROADMAP.md`, and `docs/RELEASE_READINESS.md`. If instructions conflict, security and data privacy requirements in the product specification take priority; report the conflict before proceeding.
 
 ## 1. Product mission
 
 ECHO is a production-minded, multi-user Personal AI Memory and Intelligence System. It is not a disposable demo or a test-only project. Build and consolidate the product around reliable memory, grounded reasoning, useful personal intelligence, user control, and privacy.
 
 Do not add unrelated features, speculative abstractions, or premature microservices. Prefer completing, correcting, integrating, and hardening the existing product.
+
+## Current operating direction — release-readiness consolidation
+
+The current priority is to make the existing product complete, integrated, reliable, secure, and deployable. Read and follow `docs/RELEASE_READINESS.md`.
+
+- Do not start new features, speculative enhancements, integrations, redesigns, or broad refactors while release-readiness consolidation is active.
+- Complete existing promised behaviour, correct defects, close security gaps, and verify end-to-end workflows instead of adding scope.
+- If the already-authorized backend chat SSE error-disclosure hardening is still outstanding, verify and complete that task first. Inspect current `main`; do not repeat work that has already merged.
+- After that in-flight security task is complete, conduct the full release-readiness audit and write `docs/RELEASE_READINESS_AUDIT.md` before choosing more implementation work.
+- Work only on demonstrated release blockers and unmet existing acceptance criteria until the release gates pass.
+- Do not call ECHO ready because individual pull requests merge or CI is green. Release readiness requires the evidence and clean-environment validation defined in `docs/RELEASE_READINESS.md`.
+- Never promise zero defects. State verified results, known limitations, blockers, and uncertainty honestly.
+- Stop after each bounded task and wait for authorization before starting another.
 
 ## 2. Six core project goals
 
