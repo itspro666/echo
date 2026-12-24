@@ -211,6 +211,14 @@ def test_the_migrated_schema_supports_the_application_queries(database_engine, d
         == 2
     )
     assert count("SELECT count(*) FROM data_export_requests WHERE user_id = :user_id") == 1
-    assert count("SELECT count(*) FROM background_jobs WHERE user_id = :user_id") == 1
+    # One embedding job from the memory, one purge job from the deletion request.
+    assert count("SELECT count(*) FROM background_jobs WHERE user_id = :user_id") == 2
+    assert (
+        count(
+            "SELECT count(*) FROM background_jobs "
+            "WHERE user_id = :user_id AND job_type = 'account_purge'"
+        )
+        == 1
+    )
     assert count("SELECT count(*) FROM audit_events WHERE user_id = :user_id") == 2
     assert db_session.get(User, user_id).account_status == "pending_deletion"
