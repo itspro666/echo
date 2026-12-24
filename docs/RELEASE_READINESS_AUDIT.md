@@ -62,8 +62,8 @@ Infrastructure: `.github/workflows`, `docker-compose.yml`, both Dockerfiles,
 | Conversations and chat (non-stream) | PARTIAL | 4 provider-path tests with a fake provider; no real-provider run |
 | Chat streaming | PARTIAL | 4 tests for the error path (PR #58); 7 frontend tests for announcements; no real-provider stream |
 | Memory lifecycle (create, edit, versions, conflict, supersession, soft delete, deleted visibility) | VERIFIED COMPLETE | 100+ database-backed tests, including cross-user isolation |
-| Memory extraction from conversation | PARTIAL | 9 unit tests + 4 dispatch tests + 7 worker tests with fakes; extraction quality **BLOCKED** (no key) |
-| Memory retrieval and ranking | PARTIAL | 21 engine tests; retrieval exercised against real pgvector; real embeddings **BLOCKED** |
+| Memory extraction from conversation | PARTIAL | 9 unit tests + 4 dispatch tests + 7 worker tests with fakes; a local Ollama provider now runs without a key (PR #79, mocked-transport tests only); extraction quality **still BLOCKED** — no Ollama server was reachable |
+| Memory retrieval and ranking | PARTIAL | 21 engine tests; retrieval exercised against real pgvector at 768 dimensions after migration 0003 (PR #79); real embeddings from a model **still BLOCKED** |
 | Goals | VERIFIED COMPLETE | 23 database-backed tests, including cross-user isolation |
 | Mood journal | VERIFIED COMPLETE | 14 database-backed tests; no update or delete route exists |
 | Knowledge graph (read API) | VERIFIED COMPLETE (read) | 14 database-backed tests, including endpoint ownership; nothing in the app writes graph rows yet |
@@ -80,7 +80,7 @@ Infrastructure: `.github/workflows`, `docker-compose.yml`, both Dockerfiles,
 | Journey | Result | Basis |
 |---|---|---|
 | A — register, login, chat, reload | PARTIAL | every step exists; auth has no API test; chat persistence covered only through service-level tests |
-| B — memory extraction end-to-end | BLOCKED | needs a provider key; dispatch and worker are tested with fakes only |
+| B — memory extraction end-to-end | BLOCKED | a local Ollama provider removes the key requirement (PR #79) but no Ollama server was reachable, so the path is verified with a mocked transport only |
 | C — memory retrieval in an answer | PARTIAL | retrieval tested against real pgvector with synthetic vectors; no real embedding call |
 | D — memory management (edit, versions, conflict, delete, inspect deleted) | VERIFIED | database-backed tests for each step |
 | E — user isolation | PARTIAL | memories verified by 10 tests; other resources untested |
