@@ -67,7 +67,7 @@ Infrastructure: `.github/workflows`, `docker-compose.yml`, both Dockerfiles,
 | Goals | NOT VERIFIED | endpoints and `user_id` filters exist; no test exercises them |
 | Mood journal | NOT VERIFIED | same |
 | Knowledge graph (read API) | NOT VERIFIED | `GET /graph` reads entities/relationships scoped by `user_id`; no test |
-| Settings, export, account deletion | PARTIAL | D2 closed by PR #61; export delivery (D1) and audit events (D4) remain open |
+| Settings, export, account deletion | PARTIAL | D2 closed by PR #61, D4 by PR #65; export delivery (D1) remains open |
 | Background workers | PARTIAL | 12 tests cover outbox dispatch, embedding and extraction with fakes; no worker process was run |
 | Database and migrations | PARTIAL | CI applies `alembic upgrade head` against pgvector; **local** apply blocked (D6) |
 | Tenant isolation | PARTIAL | 10 cross-user tests, all for memories; nothing for conversations, goals, mood, graph, exports |
@@ -256,7 +256,15 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 - **Tests needed**: a test that builds the app with `ECHO_ENV=production` and
   asserts `/docs` is absent.
 
-### D4 — Deletions and exports write no audit event (Medium)
+### D4 — Deletions and exports write no audit event (Medium) — **FIXED in PR #65**
+
+> **Status: closed.** `fea0b76a2b13f248957ec76c01a05289a7beb14e`: `account.deletion_requested`,
+> `account.purged`, `account.purge_failed` and `export.requested` are written
+> through a shared writer inside the operation's own transaction, with metadata
+> limited to identifiers, counts and the exception class. 15 database-backed
+> tests, mutation-checked. Worker runtime still unverified (D8); no
+> `export.completed` event exists because D1 is open. The original finding is kept
+> below for the record.
 
 - **Component**: `backend/app/services/auth_service.py:64` (the only
   `AuditEvent` writer), `settings.py`, `memory_service.delete_memory`.
@@ -307,7 +315,7 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 1. ~~**D2** — account deletion does not purge~~ — fixed in PR #61.
 2. **D1** — export request accepted and never completed (false success).
 3. ~~**D3** — production hardening not enforced~~ — fixed in PR #63.
-4. **D4** — audit trail missing for deletions and exports.
+4. ~~**D4** — audit trail missing for deletions and exports~~ — fixed in PR #65.
 5. **D7** — three resources with no verification of ownership.
 6. **D8** — no evidence that workers process a job in a real deployment.
 7. **D6** — migration never exercised by the test suite.
