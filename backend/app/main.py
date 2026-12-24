@@ -25,12 +25,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    # Interactive documentation and the schema are a development affordance: in
+    # production they would hand an anonymous caller the whole API surface.
+    expose_docs = not settings.is_production
     app = FastAPI(
         title="ECHO",
         description="Personal AI memory and intelligence system.",
         version="0.1.0",
-        docs_url="/docs",
-        openapi_url="/openapi.json",
+        docs_url="/docs" if expose_docs else None,
+        redoc_url="/redoc" if expose_docs else None,
+        openapi_url="/openapi.json" if expose_docs else None,
         lifespan=lifespan,
     )
 
