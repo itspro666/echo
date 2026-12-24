@@ -327,7 +327,17 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 - **Tests needed**: create/read/update per resource, and a second user denied
   every one of them.
 
-### D8 — Background processing is never run end-to-end (Medium)
+### D8 — Background processing is never run end-to-end (Medium) — **PARTIAL, PR #73**
+
+> **Status: partially closed.** `90b82999a27cc3ba364a5492be17eb34267b72c3`:
+> PostgreSQL, Redis, the Celery worker, Celery Beat and uvicorn were run for
+> real, and the export, expiry, account-purge and lease-recovery workflows all
+> completed end to end (36 runtime checks, evidence in `docs/OPERATIONS.md`). Two
+> deployment defects were found and fixed: an unpinned `kombu` that killed the
+> worker on startup, and a missing shared export volume in Compose. **Docker
+> itself is still unverified** — the Compose project was never started, so image
+> builds, volume mounts and container networking remain unverified. The original
+> finding is kept below.
 
 - **Component**: `app/workers/celery_app.py`, `app/workers/tasks.py`.
 - **Actual**: task functions are tested directly with a fake broker-free setup;
@@ -342,7 +352,7 @@ CI runs no worker, no Redis, no scheduler, and no real provider call.
 3. ~~**D3** — production hardening not enforced~~ — fixed in PR #63.
 4. ~~**D4** — audit trail missing for deletions and exports~~ — fixed in PR #65.
 5. ~~**D7** — three resources with no verification of ownership~~ — fixed in PR #69.
-6. **D8** — no evidence that workers process a job in a real deployment.
+6. ~~**D8** — no evidence that workers process a job in a real deployment~~ — run natively in PR #73; Compose still unverified.
 7. **D6** — migration never exercised by the test suite.
 8. **Extraction quality BLOCKED** — no provider key; the memory engine's
    headline claim is unmeasured.
