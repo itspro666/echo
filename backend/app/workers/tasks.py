@@ -16,6 +16,8 @@ from app.workers.celery_app import celery
 logger = get_logger(__name__)
 
 EMBEDDING_JOB_TYPE = "memory_embedding"
+ACCOUNT_PURGE_JOB_TYPE = "account_purge"
+ACCOUNT_PURGE_MAX_ATTEMPTS = 5
 EMBEDDING_JOB_LEASE = timedelta(minutes=10)
 EMBEDDING_RETRY_BASE_SECONDS = 30
 EMBEDDING_RETRY_MAX_SECONDS = 60 * 60
@@ -800,5 +802,182 @@ def build_user_export(self, request_id: str) -> dict:
         request.completed_at = datetime.now(UTC)
         session.commit()
         return {"status": "ready", "request_id": request_id}
+    finally:
+        session.close()
+
+
+# --------------------------------------------------------------------------- #
+# Account purge
+# --------------------------------------------------------------------------- #
+
+
+def _get_account_purge_job(session, *, job_id: uuid.UUID):
+    """Lock one account-purge outbox job."""
+    from app.models.system import BackgroundJob
+
+    return session.scalar(
+        select(BackgroundJob)
+        .where(
+            BackgroundJob.id == job_id,
+            BackgroundJob.job_type == ACCOUNT_PURGE_JOB_TYPE,
+        )
+        .with_for_update()
+    )
+
+
+@celery.task
+def dispatch_account_purge_outbox(batch_size: int = 20) -> dict:
+    """Publish due account purges and recover ones abandoned by a crashed worker.
+
+    Unlike the embedding dispatcher this never waits for a provider key: a purge
+    needs no external service, so a missing key must not hold a deletion up.
+    """
+    from app.models.system import BackgroundJob
+
+    now = datetime.now(UTC)
+    lease_expired = now - EMBEDDING_JOB_LEASE
+    due = and_(BackgroundJob.status == "queued", BackgroundJob.available_at <= now)
+    abandoned = and_(
+        BackgroundJob.status.in_(("dispatching", "dispatched", "processing")),
+        BackgroundJob.locked_at.is_not(None),
+        BackgroundJob.locked_at <= lease_expired,
+    )
+
+    session = get_session_factory()()
+    claimed: list[uuid.UUID] = []
+    try:
+        jobs = list(
+            session.scalars(
+                select(BackgroundJob)
+                .where(
+                    BackgroundJob.job_type == ACCOUNT_PURGE_JOB_TYPE,
+                    or_(due, abandoned),
+                )
+                .order_by(BackgroundJob.available_at, BackgroundJob.created_at)
+                .limit(max(1, min(batch_size, 100)))
+                .with_for_update(skip_locked=True)
+            ).all()
+        )
+        for job in jobs:
+            if job.status != "queued" and job.attempts >= ACCOUNT_PURGE_MAX_ATTEMPTS:
+                job.status = "failed"
+                job.last_error = job.last_error or "account_purge_abandoned"
+                job.finished_at = now
+                job.locked_at = None
+                continue
+            job.status = "dispatching"
+            job.locked_at = now
+            job.dispatched_at = None
+            claimed.append(job.id)
+        session.commit()
+    except Exception:
+        session.rollback()
+        logger.exception("could not claim account purge jobs")
+        raise
+    finally:
+        session.close()
+
+    published = 0
+    for job_id in claimed:
+        try:
+            purge_account.apply_async(args=(str(job_id),), queue="memory")
+        except Exception as exc:  # noqa: BLE001 - keep the row for the next sweep
+            logger.warning("could not publish account purge %s (%s)", job_id, type(exc).__name__)
+            continue
+        published += 1
+    return {"status": "dispatched", "claimed": len(claimed), "published": published}
+
+
+@celery.task(bind=True, max_retries=2)
+def purge_account(self, job_id: str) -> dict:
+    """Delete one account and everything it owns, exactly once.
+
+    The job row is detached from the account before the delete so the record of
+    the purge survives the cascade that removes the account's own rows.
+    """
+    from app.services import account_service
+
+    try:
+        parsed_job_id = uuid.UUID(job_id)
+    except (AttributeError, TypeError, ValueError):
+        return {"status": "invalid_request"}
+
+    session = get_session_factory()()
+    try:
+        job = _get_account_purge_job(session, job_id=parsed_job_id)
+        if job is None:
+            return {"status": "not_found"}
+        if job.status == "completed":
+            return {"status": "already_completed"}
+
+        payload = job.payload or {}
+        try:
+            user_id = uuid.UUID(payload["user_id"])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            job.status = "failed"
+            job.last_error = "invalid_account_purge_payload"
+            job.finished_at = datetime.now(UTC)
+            job.locked_at = None
+            session.commit()
+            return {"status": "failed", "reason": "invalid_payload"}
+
+        if job.user_id is not None and job.user_id != user_id:
+            job.status = "failed"
+            job.last_error = "account_purge_owner_mismatch"
+            job.finished_at = datetime.now(UTC)
+            job.locked_at = None
+            session.commit()
+            return {"status": "failed", "reason": "owner_mismatch"}
+
+        job.status = "processing"
+        job.locked_at = datetime.now(UTC)
+        job.attempts += 1
+        session.commit()
+
+        # Detach the record first: the account's own rows, this job included,
+        # disappear with the cascade below.
+        job.user_id = None
+        session.flush()
+        counts = account_service.purge_account_data(session, user_id=user_id)
+        job.status = "completed"
+        job.finished_at = datetime.now(UTC)
+        job.locked_at = None
+        job.last_error = None
+        session.commit()
+        logger.info("account purge completed (%s rows)", counts.get("users", 0))
+        return {"status": "completed", **counts}
+
+    except Exception as exc:  # noqa: BLE001 - the outbox owns the retry
+        session.rollback()
+        logger.exception("account purge failed for job %s", job_id)
+        _reschedule_account_purge_in_new_session(
+            job_id=parsed_job_id, reason=f"account_purge_failed:{type(exc).__name__}"
+        )
+        return {"status": "retry_scheduled"}
+    finally:
+        session.close()
+
+
+def _reschedule_account_purge_in_new_session(*, job_id: uuid.UUID, reason: str) -> bool:
+    session = get_session_factory()()
+    try:
+        job = _get_account_purge_job(session, job_id=job_id)
+        if job is None or job.status == "completed":
+            session.rollback()
+            return False
+        if job.attempts >= ACCOUNT_PURGE_MAX_ATTEMPTS:
+            # Stop retrying, but never report the purge as done.
+            job.status = "failed"
+            job.last_error = reason[:500]
+            job.finished_at = datetime.now(UTC)
+            job.locked_at = None
+        else:
+            _reschedule_embedding_job(job, reason=reason)
+        session.commit()
+        return True
+    except Exception:  # noqa: BLE001 - the lease is the recovery mechanism
+        session.rollback()
+        logger.exception("could not reschedule account purge job %s", job_id)
+        return False
     finally:
         session.close()

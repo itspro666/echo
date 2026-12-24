@@ -91,6 +91,36 @@ excluded from retrieval, from duplicate targets, from conflict flagging and
 resolution, and from the edit and confirm paths, all of which require an active
 record. There is no undelete endpoint, and no retention job removes the rows.
 
+## Account deletion
+
+`DELETE /api/v1/settings/account` locks the account immediately
+(`account_status = 'pending_deletion'`, `deleted_at` set) and, in the same
+transaction, queues one `background_jobs` row of type `account_purge`. The job's
+unique `dedupe_key` (`account_purge:<user id>`) means repeated requests cannot
+create a second row, and the first `deleted_at` timestamp is kept, so the grace
+period is anchored to the original request.
+
+The purge itself runs 30 days later (`ACCOUNT_PURGE_GRACE` in
+`app/services/account_service.py`): Celery Beat sweeps due rows every 30 seconds
+and the worker deletes the account. That single `DELETE FROM users` is enough
+because every user-owned foreign key is `ON DELETE CASCADE` — memories, versions,
+entities, relationships, conversations, messages, goals, milestones, mood logs,
+settings, subscriptions, usage counters, notifications, export requests, refresh
+tokens, consents and the account's own background jobs all go with it. No
+constraint is disabled and no other user's rows are reachable from that
+statement.
+
+`audit_events.user_id` is the one exception: it is `ON DELETE SET NULL`, so the
+audit trail survives the purge with no owner attached. The purge job row is
+detached the same way before the delete — its `user_id` becomes NULL — so the
+record that the purge ran, with its status and `finished_at`, outlives the
+account.
+
+A failed purge is never recorded as completed: the transaction rolls back, the
+job returns to `queued` with an exponential backoff, `last_error` holds only the
+exception class, and after five attempts the job is marked `failed` for
+inspection. Re-running a completed job is a no-op.
+
 ## Embedding dimension
 
 `memories.embedding` is `Vector(settings.embedding_dimensions)`. The provider
