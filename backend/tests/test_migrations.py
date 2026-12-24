@@ -203,7 +203,13 @@ def test_the_migrated_schema_supports_the_application_queries(database_engine, d
         return int(db_session.execute(text(sql), {"user_id": user_id}).scalar() or 0)
 
     assert [version.version for version in versions] == [1, 2]
-    assert count("SELECT count(*) FROM memory_versions WHERE user_id = :user_id") == 2
+    assert (
+        count(
+            "SELECT count(*) FROM memory_versions v JOIN memories m ON m.id = v.memory_id "
+            "WHERE m.user_id = :user_id"
+        )
+        == 2
+    )
     assert count("SELECT count(*) FROM data_export_requests WHERE user_id = :user_id") == 1
     assert count("SELECT count(*) FROM background_jobs WHERE user_id = :user_id") == 1
     assert count("SELECT count(*) FROM audit_events WHERE user_id = :user_id") == 2
