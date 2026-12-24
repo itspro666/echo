@@ -12,6 +12,7 @@ from app.models.account import User
 from app.models.system import DataExportRequest, UserSettings
 from app.schemas.common import MessageResponse
 from app.schemas.insights import SettingsOut, SettingsUpdate
+from app.services import account_service
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -59,8 +60,6 @@ def request_export(user: User = Depends(get_current_user), session: Session = De
 def request_account_deletion(
     user: User = Depends(get_current_user), session: Session = Depends(get_session)
 ):
-    """Mark the account deleted; a worker purges data after the grace period."""
-    user.account_status = "pending_deletion"
-    user.deleted_at = datetime.now(UTC)
-    session.commit()
+    """Lock the account now; a worker purges its data after the grace period."""
+    account_service.request_account_deletion(session, user_id=user.id)
     return MessageResponse(message="account scheduled for deletion")

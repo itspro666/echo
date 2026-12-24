@@ -1,0 +1,82 @@
+"""Account deletion: lock the account now, purge its data after a grace period.
+
+`docs/SPEC.md` promises that account deletion is soft first and then purged by a
+worker. The lock happens inside the request; the purge is a durable
+`background_jobs` row that Celery Beat dispatches, so it survives a restart and
+cannot be lost with the process that accepted the request.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
+
+from app.core.errors import NotFoundError
+from app.models.account import User
+from app.models.system import BackgroundJob
+
+ACCOUNT_PURGE_JOB_TYPE = "account_purge"
+
+# The specification asks for a grace period without naming one. Thirty days is
+# the common statutory window; the account is unusable from the moment it is
+# requested, so this only delays the irreversible part.
+ACCOUNT_PURGE_GRACE = timedelta(days=30)
+
+
+def request_account_deletion(session: Session, *, user_id: uuid.UUID) -> BackgroundJob | None:
+    """Lock the account and queue one purge, in a single transaction.
+
+    Repeating the request is harmless: the account stays locked, the first
+    `deleted_at` timestamp is kept, and the unique dedupe key means a second job
+    row is never created.
+    """
+    user = session.get(User, user_id)
+    if user is None:
+        raise NotFoundError("user not found")
+
+    now = datetime.now(UTC)
+    user.account_status = "pending_deletion"
+    user.deleted_at = user.deleted_at or now
+
+    statement = (
+        pg_insert(BackgroundJob)
+        .values(
+            user_id=user_id,
+            job_type=ACCOUNT_PURGE_JOB_TYPE,
+            status="queued",
+            attempts=0,
+            payload={"user_id": str(user_id)},
+            last_error=None,
+            dedupe_key=f"{ACCOUNT_PURGE_JOB_TYPE}:{user_id}",
+            created_at=now,
+            available_at=now + ACCOUNT_PURGE_GRACE,
+            locked_at=None,
+            dispatched_at=None,
+            finished_at=None,
+        )
+        .on_conflict_do_nothing(index_elements=["dedupe_key"])
+    )
+    session.execute(statement)
+    session.commit()
+    return None
+
+
+def purge_account_data(session: Session, *, user_id: uuid.UUID) -> dict[str, int]:
+    """Delete the account and everything it owns, in one statement.
+
+    Every user-owned foreign key is `ON DELETE CASCADE`, so removing the `users`
+    row removes memories, versions, entities, relationships, conversations,
+    messages, goals, milestones, mood entries, settings, subscriptions, usage,
+    notifications, export requests, tokens, consents and background jobs in the
+    order the constraints require. `audit_events.user_id` is `ON DELETE SET NULL`
+    on purpose: the deletion itself stays auditable, with no owner attached.
+
+    Nothing outside the account is touched — other users' rows are not reachable
+    from this statement, and there is no global reference data in the cascade.
+    """
+    result = session.execute(delete(User).where(User.id == user_id))
+    return {"users": result.rowcount}

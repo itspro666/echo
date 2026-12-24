@@ -59,7 +59,7 @@ PostgreSQL database with pgvector, one Redis instance.
 | `services/memory_engine/` | pure scoring, ranking, dedup, classification, extraction validation and the offline precision harness | database access |
 | `providers/` | vendor SDKs, retries, usage accounting | prompt text |
 | `models/` | schema and constraints | queries |
-| `workers/` | background jobs, retention, exports | serving requests |
+| `workers/` | background jobs, retention, exports, account purge | serving requests |
 
 ## Why a modular monolith
 
